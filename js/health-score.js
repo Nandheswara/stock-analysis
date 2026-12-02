@@ -329,7 +329,7 @@ export function renderHealthScoreTrendChart() {
                 tension: 0.4,
                 pointRadius: 5,
                 pointHoverRadius: 7,
-                pointHitRadius: 12,
+                pointHitRadius: 20,
                 pointBackgroundColor: '#ffffff',
                 pointBorderColor: '#7289ff',
                 pointBorderWidth: 2.5,
@@ -339,6 +339,10 @@ export function renderHealthScoreTrendChart() {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
             clip: false,
             layout: {
                 padding: {
