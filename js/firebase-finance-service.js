@@ -66,7 +66,6 @@ const FINANCE_VIEW_WIDGET_KEYS = Object.freeze([
     'netWorthTotal',
     'netWorthEPFO',
     'netWorthCibil',
-    'analyticsInvestmentBreakdown',
     'analyticsNetWorthTrend',
     'analyticsIncomeExpense',
     'analyticsCategoryTrend',

@@ -1130,6 +1130,7 @@
     border-radius: 12px;
     padding: 24px;
     box-shadow: var(--shadow-sm);
+    min-width: 0;
 }
 
 .chart-card-title {
@@ -1141,6 +1142,66 @@
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+.chart-card-header-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.chart-card-header-row .chart-card-title {
+    margin-bottom: 0;
+}
+
+.chart-filter-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+
+.chart-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    padding: 5px 11px;
+    border-radius: 20px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.chart-filter-chip:hover {
+    color: var(--text-primary);
+    border-color: var(--accent-primary);
+}
+
+.chart-filter-chip.active {
+    background: var(--accent-primary);
+    color: #ffffff;
+    border-color: var(--accent-primary);
+}
+
+.chart-filter-chip .chip-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.chart-filter-chip.active .chip-dot {
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85);
 }
 
 .chart-card-title i {
@@ -3448,12 +3509,18 @@ body.light-theme .finance-header-icon-wrap {
         font-size: 1.05rem;
     }
 
-    .smart-insights-chips {
+    .smart-insights-chips,
+    .chart-filter-chips {
         width: 100%;
         overflow-x: auto;
         flex-wrap: nowrap;
         padding-bottom: 6px;
         -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .chart-filter-chips::-webkit-scrollbar {
+        display: none;
     }
 
     .insight-chip {
@@ -3461,6 +3528,11 @@ body.light-theme .finance-header-icon-wrap {
         flex-shrink: 0;
         font-size: 0.74rem;
         padding: 4px 10px;
+    }
+
+    .chart-filter-chip {
+        font-size: 0.75rem;
+        padding: 6px 12px;
     }
 
     .smart-insights-grid {

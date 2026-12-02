@@ -215,6 +215,11 @@ let financeData = {
     cibil: {}
 };
 let charts = {};
+const chartSeriesFilters = {
+    netWorth: new Set(),
+    incomeExpense: new Set(),
+    categoryTrend: new Set()
+};
 let unsubscribeFinance = null;
 let renderDebounceTimer = null;
 let snapshotSaveTimer = null;
@@ -285,7 +290,7 @@ const SECTION_PREFERENCE_META = Object.freeze([
         key: 'analytics',
         sectionId: 'analyticsSection',
         label: 'Analytics',
-        description: 'Investment breakdown, trend charts and month-by-month analytics.'
+        description: 'Trend charts and month-by-month analytics.'
     }
 ]);
 
@@ -300,7 +305,6 @@ const WIDGET_PREFERENCE_META = Object.freeze([
     { key: 'netWorthTotal', elementId: 'netWorthTotalCard', label: 'Net Worth: Total Card', description: 'Shows current net worth.' },
     { key: 'netWorthEPFO', elementId: 'netWorthEPFOCard', label: 'Net Worth: EPFO Card', description: 'Shows EPFO value.' },
     { key: 'netWorthCibil', elementId: 'netWorthCibilCard', label: 'Net Worth: CIBIL Card', description: 'Shows CIBIL/Credit Score.' },
-    { key: 'analyticsInvestmentBreakdown', elementId: 'analyticsInvestmentBreakdownCard', label: 'Analytics: Investment Breakdown', description: 'Pie chart by category.' },
     { key: 'analyticsNetWorthTrend', elementId: 'analyticsNetWorthTrendCard', label: 'Analytics: Net Worth Trend', description: 'Line chart for asset growth.' },
     { key: 'analyticsIncomeExpense', elementId: 'analyticsIncomeExpenseCard', label: 'Analytics: Income vs Expenditure', description: 'Bar chart for income/expense/invested.' },
     { key: 'analyticsCategoryTrend', elementId: 'analyticsCategoryTrendCard', label: 'Analytics: Category Trends', description: 'Line chart by investment category.' },
@@ -312,7 +316,7 @@ const WIDGET_PREFERENCE_META = Object.freeze([
 const SECTION_WIDGET_GROUPS = Object.freeze({
     financialSummary: Object.freeze(['summaryIncome', 'summaryExpenditure', 'summaryInvested', 'summaryBankBalance', 'summaryTax']),
     netWorth: Object.freeze(['netWorthAssets', 'netWorthLiabilities', 'netWorthTotal', 'netWorthEPFO', 'netWorthCibil']),
-    analytics: Object.freeze(['analyticsSmartInsights', 'analyticsInvestmentBreakdown', 'analyticsNetWorthTrend', 'analyticsIncomeExpense', 'analyticsCategoryTrend', 'analyticsCibil', 'analyticsCashbackTrend'])
+    analytics: Object.freeze(['analyticsSmartInsights', 'analyticsNetWorthTrend', 'analyticsIncomeExpense', 'analyticsCategoryTrend', 'analyticsCibil', 'analyticsCashbackTrend'])
 });
 
 const WIDGET_SECTION_MAP = Object.freeze(
@@ -2256,13 +2260,6 @@ function renderCharts() {
 
     renderSmartInsights(currentSummary, snapshots);
 
-    if (isWidgetEnabled('analyticsInvestmentBreakdown')) {
-        renderSpendingBreakdownChart();
-    } else if (charts.spending) {
-        charts.spending.destroy();
-        delete charts.spending;
-    }
-
     if (isWidgetEnabled('analyticsNetWorthTrend')) {
         renderNetWorthChart(currentSummary, snapshots);
     } else if (charts.netWorth) {
@@ -2294,7 +2291,11 @@ function renderCharts() {
     if (isWidgetEnabled('analyticsCashbackTrend')) {
         try {
             renderMonthlyCashbackChart('monthlyCashbackChart', financeData);
-        } catch (_) {}
+        } catch (err) {
+            log('error', 'Error rendering monthly cashback chart: ' + (err?.message || err));
+        }
+    } else if (typeof window.destroyMonthlyCashbackChart === 'function') {
+        window.destroyMonthlyCashbackChart('monthlyCashbackChart');
     }
 }
 
@@ -2304,6 +2305,7 @@ function buildChartSnapshots() {
 
     Object.keys(financeData.income || {}).forEach(month => months.add(month));
     Object.keys(financeData.taxes || {}).forEach(month => months.add(month));
+    Object.keys(financeData.epfo || {}).forEach(month => months.add(month));
     Object.values(financeData.banks || {}).forEach(bank => {
         Object.keys(bank.balances || {}).forEach(month => months.add(month));
     });
@@ -2326,6 +2328,7 @@ function buildChartSnapshots() {
                 totalAssets: summary.totalAssets,
                 totalLiabilities: summary.totalLiabilities,
                 netWorth: summary.netWorth,
+                epfoValue: summary.epfoValue || 0,
                 invested: summary.investedThisMonth,
                 income: summary.monthIncome.totalIncome || 0,
                 bankSpends: summary.bankSpends,
@@ -2339,80 +2342,115 @@ function buildChartSnapshots() {
     return snapshots;
 }
 
-function renderSpendingBreakdownChart() {
-    const ctx = document.getElementById('spendingBreakdownChart');
-    if (!ctx) return;
-
-    if (charts.spending) charts.spending.destroy();
-
-    const categories = financeData.categories;
-    const labels = [];
-    const data = [];
-    const colors = [];
-
-    Object.entries(categories).forEach(([catId, cat]) => {
-        let total = 0;
-        if (cat.items) {
-            Object.values(cat.items).forEach(item => {
-                if (item.month === currentMonth) total += (item.amount || 0);
-            });
-        }
-        if (total > 0) {
-            labels.push(cat.name);
-            data.push(total);
-            colors.push(cat.color || '#7289ff');
-        }
+function syncChartFilterChips(containerId, selectedSeriesSet) {
+    const chips = document.querySelectorAll(`#${containerId} .chart-filter-chip`);
+    const isAll = !(selectedSeriesSet instanceof Set) || selectedSeriesSet.size === 0;
+    chips.forEach((chip) => {
+        const key = chip.dataset.series;
+        const isActive = key === 'all' ? isAll : (!isAll && selectedSeriesSet.has(key));
+        chip.classList.toggle('active', isActive);
+        chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
     });
+}
 
-    if (data.length === 0) {
-        labels.push('No Data');
-        data.push(1);
-        colors.push('#333');
-    }
+function renderDynamicChartFilterChips(containerId, items, selectedSeriesSet, onSelect) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
 
-    // Calculate total for percentage calculation
-    const total = data.reduce((sum, val) => sum + val, 0);
+    container.textContent = '';
+    if (!Array.isArray(items) || items.length === 0) return;
 
-    charts.spending = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels,
-            datasets: [{
-                data,
-                backgroundColor: colors,
-                borderWidth: 0,
-                hoverBorderWidth: 3,
-                hoverBorderColor: '#fff'
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    position: 'bottom',
-                    labels: {
-                        color: getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#e9ecef',
-                        padding: 15,
-                        usePointStyle: true,
-                        pointStyleWidth: 12,
-                        font: { family: 'Inter', size: 12 }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: (ctx) => {
-                            const amount = formatCurrency(ctx.raw);
-                            const percentage = total > 0 ? ((ctx.raw / total) * 100).toFixed(1) : '0.0';
-                            return `${ctx.label}: ${amount} (${percentage}%)`;
-                        }
-                    }
-                }
-            },
-            cutout: '65%'
+    const isAll = !(selectedSeriesSet instanceof Set) || selectedSeriesSet.size === 0;
+    const createChip = (seriesKey, label, color) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chart-filter-chip';
+        btn.dataset.series = seriesKey;
+        const isActive = seriesKey === 'all' ? isAll : (!isAll && selectedSeriesSet.has(seriesKey));
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+
+        if (color) {
+            const dot = document.createElement('span');
+            dot.className = 'chip-dot';
+            dot.style.background = color;
+            btn.appendChild(dot);
+        }
+        btn.appendChild(document.createTextNode(label));
+        btn.addEventListener('click', () => onSelect(seriesKey));
+        return btn;
+    };
+
+    container.appendChild(createChip('all', 'All', null));
+    items.forEach(({ seriesKey, label, color }) => {
+        container.appendChild(createChip(seriesKey, label, color));
+    });
+}
+
+function applyChartSeriesFilter(datasets, selectedSeriesSet, { isolateLine = false } = {}) {
+    if (!Array.isArray(datasets)) return;
+    const isAll = !(selectedSeriesSet instanceof Set) || selectedSeriesSet.size === 0;
+    const isSingleIsolated = !isAll && selectedSeriesSet.size === 1;
+    datasets.forEach((ds) => {
+        if (!ds.seriesKey) return;
+        const isSelected = isAll || selectedSeriesSet.has(ds.seriesKey);
+        ds.hidden = !isSelected;
+        if (!isolateLine) return;
+        if (isSingleIsolated && isSelected) {
+            ds.fill = true;
+            ds.borderWidth = 3;
+            ds.pointRadius = 5;
+            ds.borderDash = [];
+        } else {
+            ds.fill = ds.defaultFill;
+            ds.borderWidth = ds.defaultBorderWidth;
+            ds.pointRadius = ds.defaultPointRadius;
+            ds.borderDash = ds.defaultBorderDash;
         }
     });
 }
+
+function toggleChartSeriesFilter(filterKey, containerId, seriesKey, chartInstance, widgetKey, options = {}) {
+    if (!(chartSeriesFilters[filterKey] instanceof Set)) {
+        chartSeriesFilters[filterKey] = new Set();
+    }
+    const selectedSet = chartSeriesFilters[filterKey];
+
+    if (!seriesKey || seriesKey === 'all') {
+        selectedSet.clear();
+    } else if (selectedSet.has(seriesKey)) {
+        selectedSet.delete(seriesKey);
+    } else {
+        selectedSet.add(seriesKey);
+        const availableKeys = (chartInstance?.data?.datasets || [])
+            .map((ds) => ds.seriesKey)
+            .filter(Boolean);
+        if (availableKeys.length > 0 && availableKeys.every((k) => selectedSet.has(k))) {
+            selectedSet.clear();
+        }
+    }
+
+    syncChartFilterChips(containerId, selectedSet);
+
+    if (chartInstance?.data?.datasets) {
+        applyChartSeriesFilter(chartInstance.data.datasets, selectedSet, options);
+        chartInstance.update();
+    } else if (widgetKey && isWidgetEnabled(widgetKey)) {
+        renderCharts();
+    }
+}
+
+window.filterNetWorthTrendSeries = function(seriesKey) {
+    toggleChartSeriesFilter('netWorth', 'netWorthTrendFilterChips', seriesKey, charts.netWorth, 'analyticsNetWorthTrend', { isolateLine: true });
+};
+
+window.filterIncomeExpenseSeries = function(seriesKey) {
+    toggleChartSeriesFilter('incomeExpense', 'incomeExpenseFilterChips', seriesKey, charts.incomeExpense, 'analyticsIncomeExpense');
+};
+
+window.filterCategoryTrendSeries = function(seriesKey) {
+    toggleChartSeriesFilter('categoryTrend', 'categoryTrendFilterChips', seriesKey, charts.categoryTrend, 'analyticsCategoryTrend', { isolateLine: true });
+};
 
 function renderNetWorthChart(currentSummary, snapshots) {
     const ctx = document.getElementById('netWorthChart');
@@ -2427,66 +2465,132 @@ function renderNetWorthChart(currentSummary, snapshots) {
     const labels = last6.map(m => getMonthDisplay(m).replace(/ \d{4}/, ''));
     const netWorthData = last6.map(m => m === currentMonth ? currentSummary.netWorth : snapshots[m]?.netWorth || 0);
     const assetsData = last6.map(m => m === currentMonth ? currentSummary.totalAssets : snapshots[m]?.totalAssets || 0);
+    const epfoData = last6.map(m => m === currentMonth
+        ? (currentSummary.epfoValue || 0)
+        : (snapshots[m]?.epfoValue ?? (parseFloat(financeData.epfo?.[m]?.value) || 0)));
     const liabilitiesData = last6.map(m => m === currentMonth ? currentSummary.totalLiabilities : snapshots[m]?.totalLiabilities || 0);
     const expenditureData = last6.map(m => m === currentMonth ? currentSummary.expenditure : snapshots[m]?.totalExpenses || 0);
 
     const textColor = getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#e9ecef';
     const gridColor = getComputedStyle(document.body).getPropertyValue('--border-color').trim() || '#1f2229';
 
+    const datasets = labels.length > 0 ? [
+        {
+            seriesKey: 'netWorth',
+            label: 'Net Worth',
+            data: netWorthData,
+            borderColor: '#7289ff',
+            backgroundColor: 'rgba(114, 137, 255, 0.12)',
+            fill: true,
+            defaultFill: true,
+            tension: 0.4,
+            borderWidth: 3,
+            defaultBorderWidth: 3,
+            borderDash: [],
+            defaultBorderDash: [],
+            pointRadius: 5,
+            defaultPointRadius: 5,
+            pointHoverRadius: 7,
+            pointHitRadius: 20,
+            pointBackgroundColor: '#7289ff'
+        },
+        {
+            seriesKey: 'assets',
+            label: 'Assets',
+            data: assetsData,
+            borderColor: '#3ddc84',
+            backgroundColor: 'rgba(61, 220, 132, 0.12)',
+            fill: false,
+            defaultFill: false,
+            borderWidth: 2,
+            defaultBorderWidth: 2,
+            borderDash: [5, 5],
+            defaultBorderDash: [5, 5],
+            tension: 0.4,
+            pointRadius: 3,
+            defaultPointRadius: 3,
+            pointHoverRadius: 6,
+            pointHitRadius: 20,
+            pointBackgroundColor: '#3ddc84'
+        },
+        {
+            seriesKey: 'epfo',
+            label: 'EPFO',
+            data: epfoData,
+            borderColor: '#14b8a6',
+            backgroundColor: 'rgba(20, 184, 166, 0.14)',
+            fill: false,
+            defaultFill: false,
+            borderWidth: 2.5,
+            defaultBorderWidth: 2.5,
+            borderDash: [],
+            defaultBorderDash: [],
+            tension: 0.4,
+            pointRadius: 4,
+            defaultPointRadius: 4,
+            pointHoverRadius: 7,
+            pointHitRadius: 20,
+            pointBackgroundColor: '#14b8a6'
+        },
+        {
+            seriesKey: 'liabilities',
+            label: 'Liabilities',
+            data: liabilitiesData,
+            borderColor: '#ff6b6b',
+            backgroundColor: 'rgba(255, 107, 107, 0.12)',
+            fill: false,
+            defaultFill: false,
+            borderWidth: 2,
+            defaultBorderWidth: 2,
+            borderDash: [5, 5],
+            defaultBorderDash: [5, 5],
+            tension: 0.4,
+            pointRadius: 3,
+            defaultPointRadius: 3,
+            pointHoverRadius: 6,
+            pointHitRadius: 20,
+            pointBackgroundColor: '#ff6b6b'
+        },
+        {
+            seriesKey: 'expenditure',
+            label: 'Expenditure',
+            data: expenditureData,
+            borderColor: '#ff9f43',
+            backgroundColor: 'rgba(255, 159, 67, 0.12)',
+            fill: false,
+            defaultFill: false,
+            borderWidth: 2,
+            defaultBorderWidth: 2,
+            borderDash: [8, 4],
+            defaultBorderDash: [8, 4],
+            tension: 0.4,
+            pointRadius: 3,
+            defaultPointRadius: 3,
+            pointHoverRadius: 6,
+            pointHitRadius: 20,
+            pointBackgroundColor: '#ff9f43'
+        }
+    ] : [{ label: 'No Data', data: [0], borderColor: '#444', borderWidth: 1 }];
+
+    applyChartSeriesFilter(datasets, chartSeriesFilters.netWorth, { isolateLine: true });
+    syncChartFilterChips('netWorthTrendFilterChips', chartSeriesFilters.netWorth);
+
     charts.netWorth = new Chart(ctx, {
         type: 'line',
         data: {
             labels: labels.length > 0 ? labels : ['No Data'],
-            datasets: labels.length > 0 ? [
-                {
-                    label: 'Net Worth',
-                    data: netWorthData,
-                    borderColor: '#7289ff',
-                    backgroundColor: 'rgba(114, 137, 255, 0.1)',
-                    fill: true,
-                    tension: 0.4,
-                    borderWidth: 3,
-                    pointRadius: 5,
-                    pointBackgroundColor: '#7289ff'
-                },
-                {
-                    label: 'Assets',
-                    data: assetsData,
-                    borderColor: '#3ddc84',
-                    borderWidth: 2,
-                    borderDash: [5, 5],
-                    tension: 0.4,
-                    pointRadius: 3,
-                    pointBackgroundColor: '#3ddc84'
-                },
-                {
-                    label: 'Liabilities',
-                    data: liabilitiesData,
-                    borderColor: '#ff6b6b',
-                    borderWidth: 2,
-                    borderDash: [5, 5],
-                    tension: 0.4,
-                    pointRadius: 3,
-                    pointBackgroundColor: '#ff6b6b'
-                },
-                {
-                    label: 'Expenditure',
-                    data: expenditureData,
-                    borderColor: '#ff9f43',
-                    borderWidth: 2,
-                    borderDash: [8, 4],
-                    tension: 0.4,
-                    pointRadius: 3,
-                    pointBackgroundColor: '#ff9f43'
-                }
-            ] : [{ label: 'No Data', data: [0], borderColor: '#444', borderWidth: 1 }]
+            datasets
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
             plugins: {
                 legend: {
-                    labels: { color: textColor, font: { family: 'Inter', size: 12 }, usePointStyle: true }
+                    display: false
                 },
                 tooltip: {
                     callbacks: { label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.raw)}` }
@@ -2495,6 +2599,7 @@ function renderNetWorthChart(currentSummary, snapshots) {
             scales: {
                 x: { ticks: { color: textColor }, grid: { display: false } },
                 y: {
+                    beginAtZero: false,
                     ticks: { color: textColor, callback: (val) => formatCurrency(val) },
                     grid: { color: gridColor }
                 }
@@ -2521,40 +2626,52 @@ function renderIncomeExpenseChart(currentSummary, snapshots) {
     const textColor = getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#e9ecef';
     const gridColor = getComputedStyle(document.body).getPropertyValue('--border-color').trim() || '#1f2229';
 
+    const datasets = labels.length > 0 ? [
+        {
+            seriesKey: 'income',
+            label: 'Income',
+            data: incomeArr,
+            backgroundColor: 'rgba(61, 220, 132, 0.7)',
+            borderRadius: 6,
+            barPercentage: 0.7
+        },
+        {
+            seriesKey: 'expenditure',
+            label: 'Expenditure',
+            data: expenseArr,
+            backgroundColor: 'rgba(255, 107, 107, 0.7)',
+            borderRadius: 6,
+            barPercentage: 0.7
+        },
+        {
+            seriesKey: 'invested',
+            label: 'Invested',
+            data: investedArr,
+            backgroundColor: 'rgba(114, 137, 255, 0.7)',
+            borderRadius: 6,
+            barPercentage: 0.7
+        }
+    ] : [{ label: 'No Data', data: [0], backgroundColor: '#333' }];
+
+    applyChartSeriesFilter(datasets, chartSeriesFilters.incomeExpense);
+    syncChartFilterChips('incomeExpenseFilterChips', chartSeriesFilters.incomeExpense);
+
     charts.incomeExpense = new Chart(ctx, {
         type: 'bar',
         data: {
             labels: labels.length > 0 ? labels : ['No Data'],
-            datasets: labels.length > 0 ? [
-                {
-                    label: 'Income',
-                    data: incomeArr,
-                    backgroundColor: 'rgba(61, 220, 132, 0.7)',
-                    borderRadius: 6,
-                    barPercentage: 0.7
-                },
-                {
-                    label: 'Expenditure',
-                    data: expenseArr,
-                    backgroundColor: 'rgba(255, 107, 107, 0.7)',
-                    borderRadius: 6,
-                    barPercentage: 0.7
-                },
-                {
-                    label: 'Invested',
-                    data: investedArr,
-                    backgroundColor: 'rgba(114, 137, 255, 0.7)',
-                    borderRadius: 6,
-                    barPercentage: 0.7
-                }
-            ] : [{ label: 'No Data', data: [0], backgroundColor: '#333' }]
+            datasets
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
             plugins: {
                 legend: {
-                    labels: { color: textColor, font: { family: 'Inter', size: 12 }, usePointStyle: true }
+                    display: false
                 },
                 tooltip: {
                     callbacks: {
@@ -2621,6 +2738,7 @@ function renderCategoryTrendChart(currentSummary, snapshots) {
     });
 
     const datasets = [];
+    const chipItems = [];
     categoryMap.forEach((category, key) => {
         const data = last6.map(month => category.totals.get(month) || 0);
         const firstPositiveIndex = data.findIndex(value => value > 0);
@@ -2630,20 +2748,43 @@ function renderCategoryTrendChart(currentSummary, snapshots) {
             }
         }
         if (data.some(value => value > 0)) {
+            chipItems.push({ seriesKey: key, label: category.label, color: category.color });
             datasets.push({
+                seriesKey: key,
                 label: category.label,
                 data,
                 borderColor: category.color,
-                backgroundColor: category.color + '33',
+                backgroundColor: category.color + '26',
                 fill: false,
+                defaultFill: false,
                 tension: 0.4,
                 spanGaps: true,
                 borderWidth: 2,
+                defaultBorderWidth: 2,
+                borderDash: [],
+                defaultBorderDash: [],
                 pointRadius: 4,
+                defaultPointRadius: 4,
+                pointHoverRadius: 6,
+                pointHitRadius: 20,
                 pointBackgroundColor: category.color
             });
         }
     });
+
+    const activeKeys = new Set(datasets.map(ds => ds.seriesKey));
+    for (const selectedKey of Array.from(chartSeriesFilters.categoryTrend)) {
+        if (!activeKeys.has(selectedKey)) {
+            chartSeriesFilters.categoryTrend.delete(selectedKey);
+        }
+    }
+    applyChartSeriesFilter(datasets, chartSeriesFilters.categoryTrend, { isolateLine: true });
+    renderDynamicChartFilterChips(
+        'categoryTrendFilterChips',
+        chipItems,
+        chartSeriesFilters.categoryTrend,
+        (seriesKey) => window.filterCategoryTrendSeries(seriesKey)
+    );
 
     const textColor = getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#e9ecef';
     const gridColor = getComputedStyle(document.body).getPropertyValue('--border-color').trim() || '#1f2229';
@@ -2654,9 +2795,13 @@ function renderCategoryTrendChart(currentSummary, snapshots) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
             plugins: {
                 legend: {
-                    labels: { color: textColor, font: { family: 'Inter', size: 11 }, usePointStyle: true }
+                    display: false
                 },
                 tooltip: {
                     callbacks: { label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.raw)}` }
@@ -2665,6 +2810,7 @@ function renderCategoryTrendChart(currentSummary, snapshots) {
             scales: {
                 x: { ticks: { color: textColor }, grid: { display: false } },
                 y: {
+                    beginAtZero: false,
                     ticks: { color: textColor, callback: (val) => formatCurrency(val) },
                     grid: { color: gridColor }
                 }
@@ -2716,6 +2862,7 @@ function renderCibilTrendChart(currentSummary, snapshots) {
                 borderWidth: 3,
                 pointRadius: 6,
                 pointHoverRadius: 8,
+                pointHitRadius: 20,
                 pointBackgroundColor: '#28a745',
                 pointBorderColor: '#ffffff',
                 pointBorderWidth: 2
@@ -2724,6 +2871,10 @@ function renderCibilTrendChart(currentSummary, snapshots) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
             plugins: {
                 legend: {
                     display: false

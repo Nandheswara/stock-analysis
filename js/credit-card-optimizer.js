@@ -1157,8 +1157,7 @@ export const CARD_PRESETS_REGISTRY = {
                 "categories": [
                     "shopping",
                     "food-delivery",
-                    "entertainment",
-                    "travel"
+                    "entertainment"
                 ],
                 "merchants": [
                     "amazon",
@@ -4021,6 +4020,19 @@ export const SEMANTIC_CATEGORY_PATTERNS = [
             return 'groceries';
         }
     },
+    // 10. Pharmacy, Medicine & Healthcare
+    {
+        category: 'pharmacy',
+        pattern: /\b(?:medicine|medicines|pharmacy|chemist|medical|tablets|drugs|pharma|doctor|hospital|clinic|apollo|apollo\s*pharmacy|netmeds|1mg|tata\s*1mg|pharmeasy|medplus)\b/i,
+        resolveMerchant: (raw) => {
+            if (/1mg|tata\s*1mg/i.test(raw)) return '1mg';
+            if (/apollo/i.test(raw)) return 'apollo';
+            if (/netmeds/i.test(raw)) return 'netmeds';
+            if (/pharmeasy/i.test(raw)) return 'pharmeasy';
+            if (/medplus/i.test(raw)) return 'medplus';
+            return 'pharmacy';
+        }
+    },
     // 10. Dining & Food Delivery
     {
         category: 'food-delivery',
@@ -4065,7 +4077,7 @@ export const SEMANTIC_CATEGORY_PATTERNS = [
     // 13. Travel & Cabs
     {
         category: 'travel',
-        pattern: /\b(?:flight|flights|air\s*ticket|hotel|hotels|stay|resort|makemytrip|mmt|easemytrip|cleartrip|ixigo|yatra|goibibo|irctc|train|railway|uber|ola|rapido|namma\s*yatri|blusmart|cab|cabs|taxi|indigo|air\s*india|spicejet|vistara|akasa)\b/i,
+        pattern: /\b(?:flight|flights|air\s*ticket|air\s*tickets|plane\s*ticket|plane\s*tickets|airline|airlines|fly|flight\s*booking|airport|hotel|hotels|stay|resort|makemytrip|mmt|easemytrip|cleartrip|ixigo|yatra|goibibo|irctc|train|railway|uber|ola|rapido|namma\s*yatri|blusmart|cab|cabs|taxi|indigo|air\s*india|spicejet|vistara|akasa)\b/i,
         resolveMerchant: (raw) => {
             if (/uber/i.test(raw)) return 'uber';
             if (/ola/i.test(raw)) return 'ola';
@@ -4075,13 +4087,14 @@ export const SEMANTIC_CATEGORY_PATTERNS = [
             if (/cleartrip/i.test(raw)) return 'cleartrip';
             if (/ixigo/i.test(raw)) return 'ixigo';
             if (/irctc|train|railway/i.test(raw)) return 'irctc';
+            if (/flight|indigo|air\s*india|spicejet|vistara|akasa|airline|plane|air\s*ticket/i.test(raw)) return 'flight';
             return 'travel';
         }
     },
     // 14. Entertainment & Movies
     {
         category: 'entertainment',
-        pattern: /\b(?:movie|movies|cinema|theatre|theater|pvr|inox|cinepolis|bookmyshow|bms|district|bogo|ticket|tickets|concert|show|events|netflix|hotstar|sony\s*liv|sonyliv|spotify|prime\s*video|cult\.?fit|gym)\b/i,
+        pattern: /\b(?:movie|movies|cinema|theatre|theater|pvr|inox|cinepolis|bookmyshow|bms|district|bogo|movie\s*ticket|movie\s*tickets|concert|show|events|netflix|hotstar|sony\s*liv|sonyliv|spotify|prime\s*video|cult\.?fit|gym)\b/i,
         resolveMerchant: (raw) => {
             if (/bookmyshow|bms/i.test(raw)) return 'bookmyshow';
             if (/district/i.test(raw)) return 'district';
@@ -4203,6 +4216,10 @@ export function evaluateCardForSpend(card, cardId, queryText = '', amount = 1000
         forexWarning = `Forex Markup of ${markupPercent}% + 18% GST (~${totalForexFeePercent.toFixed(2)}% = ₹${Math.round(forexCost)}) applies. Consider a Zero Forex card.`;
     }
 
+    const isYesBank = (resolved.cardIssuer || '').toLowerCase().includes('yes bank') || resolved.presetId === 'kiwi-rupay' || resolved.presetId === 'yes-bank-marquee' || resolved.presetId === 'yes-bank-reserv';
+    const isHdfc = (resolved.cardIssuer || '').toLowerCase().includes('hdfc') || (resolved.presetId || '').startsWith('hdfc-') || resolved.presetId === 'tata-neu-infinity';
+    const isIcici = (resolved.cardIssuer || '').toLowerCase().includes('icici');
+
     if (intent.category === 'jewellery' && resolved.presetId === 'hsbc-live-plus') {
         specialMilestoneNote = 'Spends count 100% towards the ₹2 Lakh Annual Fee Waiver (saving ₹999 + GST renewal fee).';
     }
@@ -4223,9 +4240,38 @@ export function evaluateCardForSpend(card, cardId, queryText = '', amount = 1000
         specialMilestoneNote = 'Pay via the Tata Neu app to claim 5% NeuCoins.';
     }
 
-    const isYesBank = (resolved.cardIssuer || '').toLowerCase().includes('yes bank') || resolved.presetId === 'kiwi-rupay' || resolved.presetId === 'yes-bank-marquee' || resolved.presetId === 'yes-bank-reserv';
-    const isHdfc = (resolved.cardIssuer || '').toLowerCase().includes('hdfc') || (resolved.presetId || '').startsWith('hdfc-') || resolved.presetId === 'tata-neu-infinity';
-    const isIcici = (resolved.cardIssuer || '').toLowerCase().includes('icici');
+    const isTravelIntent = intent.category === 'travel' || /(?:flight|flights|air\s*ticket|plane|airline|airlines|fly|hotel|hotels|stay|resort|train|railway|irctc|bus|easemytrip|makemytrip|cleartrip|yatra|goibibo|ixigo)/i.test(intent.raw);
+    const isMovieIntent = !isTravelIntent && (intent.category === 'entertainment' || /(?:movie|movies|cinema|district|bookmyshow|bms|theatre|theater|pvr|inox|cinepolis)/i.test(intent.raw) || (/\b(?:movie\s*ticket|cinema\s*ticket|show\s*ticket|film\s*ticket)\b/i.test(intent.raw)));
+    
+    if (isTravelIntent) {
+        if (resolved.presetId === 'hsbc-live-plus') {
+            specialMilestoneNote = 'Earns uncapped 1.5% base return on flights/travel + includes 3 complimentary airport lounges/yr (2 Domestic + 1 International).';
+        } else if (resolved.presetId === 'amazon-pay-icici') {
+            specialMilestoneNote = 'Book via Amazon Pay flight portal (powered by MakeMyTrip/Cleartrip) for up to 5% cashback for Prime members, or 1% direct airline booking.';
+        } else if (resolved.presetId === 'hdfc-millennia') {
+            specialMilestoneNote = 'Earns 1% base CashPoints on flights/airlines. Note: 5% CashPoints partner tier applies strictly to 10 merchant partners (Uber under travel), not flights.';
+        }
+    }
+
+    if (isMovieIntent) {
+        if (resolved.presetId === 'hsbc-live-plus') {
+            specialMilestoneNote = 'Buy 1 Get 1 Free (BOGO) movie tickets up to ₹250 off on Saturdays on District App (by Zomato) & BookMyShow + 10% cashback on District events.';
+        } else if (resolved.presetId === 'amazon-pay-icici') {
+            specialMilestoneNote = 'Pay BookMyShow tickets via Amazon Pay gateway to earn flat 2% statement cashback.';
+        } else if (resolved.presetId === 'hdfc-millennia') {
+            specialMilestoneNote = 'Book on BookMyShow to earn 5% CashPoints (capped at 1,000 CashPoints/mo).';
+        }
+    }
+
+    if (intent.category === 'pharmacy') {
+        if (resolved.presetId === 'tata-neu-infinity') {
+            specialMilestoneNote = 'Order medicines on Tata 1mg via Tata Neu app for 5% NeuCoins on card + 5% additional via NeuPass (10% total rewards).';
+        } else if (isHdfc) {
+            specialMilestoneNote = 'Buy Apollo 24|7 or Netmeds vouchers on HDFC SmartBuy / Gyftr for 5%–10% effective value (3X–5X multiplier points) before ordering.';
+        } else if (resolved.presetId === 'kiwi-rupay') {
+            specialMilestoneNote = 'Scan UPI QR at local pharmacies and medical stores for flat 2% Kiwi Neon cashback.';
+        }
+    }
 
     if (intent.category === 'fuel') {
         if (resolved.presetId === 'hsbc-live-plus') {
@@ -4730,7 +4776,6 @@ export function evaluateCardForSpend(card, cardId, queryText = '', amount = 1000
     // I. Lifestyle & Category Perks Evaluation (Movies BOGO, Golf, Airport Lounges, Co-branded Fuel)
     let perkValue = 0;
     let perkBadge = null;
-    const isMovieIntent = intent.category === 'entertainment' || /movie|cinema|district|bookmyshow|bms|theatre|theater|ticket|pvr|inox/i.test(intent.raw);
     const isGolfIntent = intent.category === 'lifestyle' || /golf/i.test(intent.raw);
     const isLoungeIntent = intent.category === 'lounge' || /lounge|airport/i.test(intent.raw);
 
@@ -4753,6 +4798,14 @@ export function evaluateCardForSpend(card, cardId, queryText = '', amount = 1000
             const bogoSaving = Math.min(spendAmount > 0 ? spendAmount / 2 : maxOff, maxOff);
             perkValue = Math.round(bogoSaving);
             perkBadge = `BOGO (Up to ₹${maxOff} off)`;
+
+            // Format matchedTier so UI and advisor explicitly recognize the movie BOGO perk
+            matchedTier = {
+                name: `${moviePerk.platform || 'District App & BookMyShow'}: BOGO (Save up to ₹${maxOff})`,
+                rate: Math.round(((perkValue + rawCashback) / (spendAmount || 500)) * 100),
+                notes: `${moviePerk.description} (+ ${applicableRate}% base cashback on remaining balance).`
+            };
+            applicableRate = matchedTier.rate;
         } else if (moviePerk.rate && moviePerk.rate > applicableRate) {
             applicableRate = moviePerk.rate;
             rawCashback = (spendAmount * applicableRate) / 100;

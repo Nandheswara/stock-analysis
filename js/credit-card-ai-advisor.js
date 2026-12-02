@@ -205,7 +205,7 @@ export function formatOfferText(text) {
     escaped = escaped.replace(/\b(HDFC Millennia|HSBC Live\+|Amazon Pay ICICI|Kiwi RuPay|Kiwi card|Kiwi|Tata Neu Infinity|Tata Neu Plus|Infinia|Regalia Gold|Axis Ace|Airtel Axis)(?!\w)/gi, '<span class="ai-text-card">$1</span>');
 
     // Highlight prominent promo codes
-    escaped = escaped.replace(/\b(EMTNCF|NOFEES|APAYBILL|SMARTBUY|CRED50|CKEXTRA|MMTFLIGHT|AUTOAPPLIED)\b/g, '<code class="ai-text-code">$1</code>');
+    escaped = escaped.replace(/\b(EMTNCF|NOFEES|APAYBILL|SMARTBUY|CRED50|CKEXTRA|MMTFLIGHT|AUTOAPPLIED|DISTRICTBOGO|BMSBOGO|1MGCARE|DINEOUT|EAZY25|BBNEW|KIWIUPI|SMARTBUYMED)\b/g, '<code class="ai-text-code">$1</code>');
 
     return escaped;
 }
@@ -237,7 +237,35 @@ export function formatOfferSummary(summaryText) {
 }
 
 /**
- * Resilient Dynamic Fallback Generator for when AI response is unavailable or missing offers
+ * Checks if a string is a genuine, verified copyable promo code
+ * versus a placeholder or bank card offer mechanism.
+ */
+export function isAuthenticPromoCode(code, offerType) {
+    if (!code || typeof code !== 'string') return false;
+    if (offerType && offerType !== 'promo_code') return false;
+    const clean = code.trim().toUpperCase();
+    if (clean.length < 3 || clean.length > 20) return false;
+    
+    // Disallowed placeholders and fake/hallucinated promo codes
+    const invalidCodes = [
+        'NONE', 'N/A', 'NA', 'NULL', 'UNDEFINED', 'AUTO', 'AUTOAPPLIED', 'AUTO-APPLIED', 
+        'APPLY_DEAL', 'NO_CODE', 'NOCODE', 'NO CODE', 'NO CODE NEEDED', 'DIRECT',
+        'BMSBOGO', 'DISTRICTBOGO', 'APAYBILL', 'APAYMOVIES', 'SWIGGYIT', 'LIVEPLUS10', 
+        'DINEOUT', 'EAZY25', 'SMARTBUY', 'GYFTR', 'CRED50', 'BOGO', 'PROMO', 'DISCOUNT'
+    ];
+    if (invalidCodes.includes(clean)) return false;
+    if (clean.includes('BOGO') || clean.includes('AUTO') || clean.includes('SMARTBUY') || clean.includes('APAY')) return false;
+
+    // Must be valid alphanumeric characters
+    if (!/^[A-Z0-9_-]+$/.test(clean)) return false;
+    
+    return true;
+}
+
+/**
+ * Resilient Dynamic Fallback Generator for when AI response is unavailable or missing offers.
+ * Models real-world application mechanisms accurately (Bank Card Offers, Statement Cashback,
+ * SmartBuy Multipliers) and eliminates fake/hallucinated promo codes.
  */
 export function generateDynamicFallbackOffers(queryText, effectiveAmount, bestCardName, bestCashback) {
     const q = (queryText || '').toLowerCase();
@@ -245,74 +273,252 @@ export function generateDynamicFallbackOffers(queryText, effectiveAmount, bestCa
 
     // Route 1: Voucher Multiplier (SmartBuy / Gyftr) - works for almost all retail, shopping, dining, travel
     offers.push({
-        platform: 'SmartBuy / Gyftr Vouchers',
+        platform: 'HDFC SmartBuy / Gyftr Vouchers',
         categoryIcon: 'bi-gift-fill',
         routeType: 'Voucher Multiplier',
+        offerType: 'voucher_multiplier',
+        applicationMethod: `Buy brand vouchers on SmartBuy / Gyftr portal using ${bestCardName || 'your card'} before checkout`,
         badge: '3X–10X Reward Points',
-        couponCode: 'SMARTBUY',
+        couponCode: null,
         discountAmount: Math.round(effectiveAmount * 0.05),
         discountText: `Saves ~${formatCurrency(Math.round(effectiveAmount * 0.05))} (5%–10% effective)`,
         summary: `Buy gift vouchers on SmartBuy/Gyftr using ${bestCardName || 'your card'} before checking out to unlock instant multiplier rewards!`,
-        stackingTip: `Purchase brand vouchers on SmartBuy/Gyftr with ${bestCardName || 'your card'} first to earn multiplier points, then use vouchers at checkout for double value!`
+        stackingTip: `Purchase brand vouchers on SmartBuy/Gyftr with ${bestCardName || 'your card'} first to earn multiplier points, then use vouchers at checkout for double value!`,
+        verificationTag: 'SmartBuy Multiplier Route'
     });
 
-    // Route 2: Category-aware Primary Portal
-    if (q.includes('flight') || q.includes('air') || q.includes('fly')) {
+    // Route 2: Category-aware Primary Portals & Smart Stacking Deals
+    const isFlightQuery = q.includes('flight') || q.includes('air') || q.includes('fly') || q.includes('airline') || q.includes('plane') || q.includes('easemytrip') || q.includes('makemytrip') || q.includes('cleartrip') || q.includes('ixigo') || q.includes('yatra');
+
+    if (isFlightQuery) {
         offers.unshift({
-            platform: 'EaseMyTrip',
+            platform: 'EaseMyTrip Flights',
             categoryIcon: 'bi-airplane-fill',
             routeType: 'Zero Fee Route',
+            offerType: 'promo_code',
+            applicationMethod: 'Apply coupon code EMTNCF in promo code field before payment',
             badge: 'Zero Convenience Fee',
             couponCode: 'EMTNCF',
             discountAmount: 450,
             discountText: 'Saves ~₹450 convenience fee',
             summary: 'Flat ₹0 convenience fee on flight booking. Saves ₹350–₹500 per passenger at final checkout.',
-            stackingTip: `Apply coupon EMTNCF on EaseMyTrip, then swipe ${bestCardName || 'your card'} for card cashback on top!`
+            stackingTip: `Apply coupon EMTNCF on EaseMyTrip, then swipe ${bestCardName || 'your card'} for card cashback on top!`,
+            verificationTag: 'Verified Evergreen Promo'
         });
         offers.push({
             platform: 'MakeMyTrip / Cleartrip',
             categoryIcon: 'bi-globe-americas',
             routeType: 'Booking Portal Promo',
+            offerType: 'promo_code',
+            applicationMethod: 'Apply promo code MMTFLIGHT or bank day code on checkout page',
             badge: 'Instant Bank Promo',
             couponCode: 'MMTFLIGHT',
             discountAmount: Math.min(1500, Math.round(effectiveAmount * 0.10)),
             discountText: `Instant ~${formatCurrency(Math.min(1500, Math.round(effectiveAmount * 0.10)))} Off`,
             summary: 'Instant platform discount code on flight bookings with major bank cards.',
-            stackingTip: `Apply promo code MMTFLIGHT on MakeMyTrip, then pay with ${bestCardName || 'your card'}.`
+            stackingTip: `Apply promo code MMTFLIGHT on MakeMyTrip, then pay with ${bestCardName || 'your card'}.`,
+            verificationTag: 'Verified Portal Promo'
+        });
+    } else if (q.includes('movie') || q.includes('cinema') || q.includes('theatre') || q.includes('theater') || q.includes('film') || q.includes('district') || q.includes('bms') || q.includes('bookmyshow') || (q.includes('ticket') && !q.includes('train') && !q.includes('bus') && !q.includes('irctc'))) {
+        offers.unshift({
+            platform: 'District App (by Zomato)',
+            categoryIcon: 'bi-film',
+            routeType: 'Exclusive Bank BOGO',
+            offerType: 'bank_card_offer',
+            applicationMethod: 'Select under "Credit Card Offers" at checkout with HSBC Live+ on Saturdays',
+            badge: 'BOGO Saturdays (Up to ₹250 Off)',
+            couponCode: null,
+            discountAmount: Math.min(250, Math.round(effectiveAmount * 0.5)),
+            discountText: 'Saves up to ₹250 on 2nd Ticket',
+            summary: 'Buy 1 Get 1 Free on movie tickets (up to ₹250 off on 2nd ticket every Saturday) on District App with HSBC Live+. No promo code needed.',
+            stackingTip: 'Select Bank Offers on District App on Saturday with HSBC Live+ for BOGO ₹250 off + 10% cashback on District dining/events!',
+            verificationTag: 'Bank Verified Card Benefit'
+        });
+        offers.push({
+            platform: 'BookMyShow',
+            categoryIcon: 'bi-ticket-perforated-fill',
+            routeType: 'Weekend BOGO / 5% CashPoints',
+            offerType: 'bank_card_offer',
+            applicationMethod: 'Select "Credit Card Offers" -> HSBC Bank (Saturdays) or swipe HDFC Millennia',
+            badge: 'BOGO or 5% CashPoints',
+            couponCode: null,
+            discountAmount: Math.min(250, Math.round(effectiveAmount * 0.5)),
+            discountText: 'BOGO up to ₹250 Off',
+            summary: 'Under payment page, choose Credit Card Offers -> HSBC Live+ for Saturday BOGO, or pay with HDFC Millennia for 5% CashPoints (capped at 1,000 CP/mo).',
+            stackingTip: 'Select HSBC Live+ Saturday BOGO offer on BookMyShow, or swipe HDFC Millennia for 5% direct CashPoints.',
+            verificationTag: 'Bank Verified Card Benefit'
+        });
+        offers.push({
+            platform: 'Amazon Pay on BookMyShow',
+            categoryIcon: 'bi-wallet2',
+            routeType: 'Payment App Route',
+            offerType: 'statement_cashback',
+            applicationMethod: 'Select Amazon Pay as payment mode; cashback auto-credits to Amazon Pay balance',
+            badge: '2% Statement Cashback',
+            couponCode: null,
+            discountAmount: Math.round(effectiveAmount * 0.02),
+            discountText: '2% Uncapped Cashback',
+            summary: 'Select Amazon Pay as payment mode on BookMyShow using your Amazon Pay ICICI card for flat 2% statement cashback with no monthly cap.',
+            stackingTip: 'Pay BookMyShow with Amazon Pay ICICI card to claim flat 2% statement credit.',
+            verificationTag: 'Automatic Statement Credit'
+        });
+    } else if (q.includes('medicine') || q.includes('pharmacy') || q.includes('medical') || q.includes('chemist') || q.includes('doctor') || q.includes('health') || q.includes('1mg') || q.includes('apollo') || q.includes('netmeds') || q.includes('pharmeasy')) {
+        offers.unshift({
+            platform: 'Tata 1mg',
+            categoryIcon: 'bi-capsule',
+            routeType: 'Health Portal & NeuCoins',
+            offerType: 'promo_code',
+            applicationMethod: 'Apply coupon code 1MGNEW in coupon box at checkout',
+            badge: 'Up to 20% Off + NeuCoins',
+            couponCode: '1MGNEW',
+            discountAmount: Math.min(300, Math.round(effectiveAmount * 0.15)),
+            discountText: `Instant ~${formatCurrency(Math.min(300, Math.round(effectiveAmount * 0.15)))} Off`,
+            summary: 'Order medicines on Tata 1mg using code 1MGNEW for up to 15%–20% instant off, plus earn 5%–10% NeuCoins with Tata Neu card.',
+            stackingTip: 'Apply code 1MGNEW on Tata 1mg, then pay with your Tata Neu card or optimal card for double rewards!',
+            verificationTag: 'Verified Active Promo'
+        });
+        offers.push({
+            platform: 'Apollo 24|7 / Netmeds (SmartBuy Voucher)',
+            categoryIcon: 'bi-gift-fill',
+            routeType: 'Voucher Multiplier',
+            offerType: 'voucher_multiplier',
+            applicationMethod: 'Buy Apollo 24|7 or Netmeds voucher on HDFC SmartBuy / Gyftr portal before ordering',
+            badge: '3X–5X Multiplier Points',
+            couponCode: null,
+            discountAmount: Math.round(effectiveAmount * 0.08),
+            discountText: `Saves ~${formatCurrency(Math.round(effectiveAmount * 0.08))} (5%–10% effective)`,
+            summary: 'Buy Apollo 24|7 or Netmeds gift vouchers on HDFC SmartBuy / Gyftr with your card first to earn 3X–5X multiplier points.',
+            stackingTip: 'Buy medicine vouchers on SmartBuy/Gyftr with credit card first, then redeem at Apollo/Netmeds for 2X total value!',
+            verificationTag: 'SmartBuy Multiplier Route'
+        });
+        offers.push({
+            platform: 'Local Chemist & Medical Stores',
+            categoryIcon: 'bi-qr-code-scan',
+            routeType: 'RuPay UPI Route',
+            offerType: 'upi_reward',
+            applicationMethod: 'Scan merchant UPI QR at the billing counter with Kiwi RuPay card',
+            badge: '2% Flat Cashback',
+            couponCode: null,
+            discountAmount: Math.round(effectiveAmount * 0.02),
+            discountText: `Earns ${formatCurrency(Math.round(effectiveAmount * 0.02))} Cashback`,
+            summary: 'Buying from a neighbourhood chemist? Scan the merchant UPI QR code using Kiwi RuPay for instant 1.5%–2% statement cashback.',
+            stackingTip: 'Scan merchant UPI QR at the medical counter with Kiwi RuPay for flat 2% direct cashback.',
+            verificationTag: 'RuPay UPI Instant Cashback'
+        });
+    } else if (q.includes('dine') || q.includes('dining') || q.includes('restaurant') || q.includes('food') || q.includes('cafe') || q.includes('lunch') || q.includes('dinner') || q.includes('swiggy') || q.includes('zomato')) {
+        offers.unshift({
+            platform: 'Swiggy Dineout / Zomato District',
+            categoryIcon: 'bi-cup-hot-fill',
+            routeType: 'Dining App Discount',
+            offerType: 'bank_card_offer',
+            applicationMethod: 'Pay table bill via Swiggy Dineout / District app with HSBC Live+ for instant off + 10% card CB',
+            badge: '10%–25% Instant Off + 10% CB',
+            couponCode: null,
+            discountAmount: Math.min(500, Math.round(effectiveAmount * 0.15)),
+            discountText: `Instant ~${formatCurrency(Math.min(500, Math.round(effectiveAmount * 0.15)))} Off`,
+            summary: 'Pay dining bill via Swiggy Dineout or Zomato District app for 10%–25% instant table discount, then pay with HSBC Live+ for 10% card cashback! No coupon code needed.',
+            stackingTip: 'Pay bill on Swiggy Dineout using HSBC Live+ to get instant 15% app discount PLUS 10% credit card cashback!',
+            verificationTag: 'Bank Dining Benefit'
+        });
+        offers.push({
+            platform: 'EazyDiner Prime',
+            categoryIcon: 'bi-tag-fill',
+            routeType: 'Exclusive Dining Promo',
+            offerType: 'bank_card_offer',
+            applicationMethod: 'Select partner bank card under payment options on EazyDiner app',
+            badge: 'Up to 25% Instant Bill Off',
+            couponCode: null,
+            discountAmount: Math.min(750, Math.round(effectiveAmount * 0.20)),
+            discountText: `Save ~${formatCurrency(Math.min(750, Math.round(effectiveAmount * 0.20)))}`,
+            summary: 'Reserve table and settle bill on EazyDiner using premium bank cards for instant 25% restaurant discount (up to ₹750 off).',
+            stackingTip: 'Pay via EazyDiner with your card to double dip on restaurant discounts + card points.',
+            verificationTag: 'Bank Dining Benefit'
+        });
+    } else if (q.includes('grocery') || q.includes('groceries') || q.includes('blinkit') || q.includes('zepto') || q.includes('instamart') || q.includes('supermarket') || q.includes('bigbasket') || q.includes('vegetable')) {
+        offers.unshift({
+            platform: 'Blinkit / Zepto / Swiggy Instamart',
+            categoryIcon: 'bi-basket2-fill',
+            routeType: 'Quick Commerce Route',
+            offerType: 'statement_cashback',
+            applicationMethod: 'Pay with HSBC Live+; 10% cashback is auto-credited to your monthly statement',
+            badge: '10% Statement Cashback',
+            couponCode: null,
+            discountAmount: Math.round(effectiveAmount * 0.10),
+            discountText: `Earns ${formatCurrency(Math.round(effectiveAmount * 0.10))} Cashback`,
+            summary: 'Pay on Blinkit, Zepto, or Swiggy Instamart using HSBC Live+ for flat 10% statement cashback (capped at ₹1,200/mo). No code required.',
+            stackingTip: 'Order groceries on Blinkit, Zepto, or Swiggy Instamart with HSBC Live+ to pocket direct 10% statement cashback!',
+            verificationTag: 'Automatic Statement Credit'
+        });
+        offers.push({
+            platform: 'BigBasket',
+            categoryIcon: 'bi-cart-check-fill',
+            routeType: 'Grocery Portal Promo',
+            offerType: 'promo_code',
+            applicationMethod: 'Apply coupon code BBNEW in cart for first orders, or pay with Tata Neu card',
+            badge: 'Flat ₹100 Off / 5% NeuCoins',
+            couponCode: 'BBNEW',
+            discountAmount: 100,
+            discountText: 'Flat ₹100 Off on Grocery',
+            summary: 'Apply coupon BBNEW on BigBasket for ₹100 instant off, or order via Tata Neu with Tata Neu card for 5% NeuCoins.',
+            stackingTip: 'Use promo code BBNEW on BigBasket and checkout with HSBC Live+ (10% CB) or Tata Neu card for maximum return.',
+            verificationTag: 'Verified Active Promo'
+        });
+        offers.push({
+            platform: 'Local Kirana / Supermarket',
+            categoryIcon: 'bi-qr-code-scan',
+            routeType: 'RuPay UPI Route',
+            offerType: 'upi_reward',
+            applicationMethod: 'Scan merchant UPI QR with Kiwi RuPay card at billing desk',
+            badge: '2% Direct Cashback',
+            couponCode: null,
+            discountAmount: Math.round(effectiveAmount * 0.02),
+            discountText: `Earns ${formatCurrency(Math.round(effectiveAmount * 0.02))} Cashback`,
+            summary: 'Buying offline at a local grocery store or supermarket? Scan merchant UPI QR using Kiwi RuPay for flat 1.5%–2% cashback.',
+            stackingTip: 'Scan kirana UPI QR with Kiwi RuPay for 2% direct cashback on daily grocery swipes.',
+            verificationTag: 'RuPay UPI Instant Cashback'
         });
     } else if (q.includes('train') || q.includes('rail') || q.includes('irctc')) {
         offers.unshift({
             platform: 'Ixigo Trains',
             categoryIcon: 'bi-train-front-fill',
             routeType: 'Zero Fee Route',
+            offerType: 'promo_code',
+            applicationMethod: 'Apply coupon code NOFEES on payment page',
             badge: 'Zero PG Charges',
             couponCode: 'NOFEES',
             discountAmount: 40,
             discountText: 'Saves PG Convenience Charge',
             summary: 'Flat ₹0 payment gateway fee on IRCTC train bookings + free instant refunds to source account.',
-            stackingTip: `Book with code NOFEES on Ixigo for zero gateway fee + earn reward points on ${bestCardName || 'your card'}.`
+            stackingTip: `Book with code NOFEES on Ixigo for zero gateway fee + earn reward points on ${bestCardName || 'your card'}.`,
+            verificationTag: 'Verified Evergreen Promo'
         });
     } else if (q.includes('bill') || q.includes('electric') || q.includes('power') || q.includes('recharge') || q.includes('gas') || q.includes('water') || q.includes('broadband')) {
         offers.unshift({
             platform: 'Amazon Pay BBPS',
             categoryIcon: 'bi-lightning-charge-fill',
             routeType: 'Payment App Route',
+            offerType: 'statement_cashback',
+            applicationMethod: 'Pay with Amazon Pay ICICI card; 2% cashback is auto-credited to Amazon Pay balance',
             badge: '2% Uncapped Cashback',
-            couponCode: 'APAYBILL',
+            couponCode: null,
             discountAmount: Math.round(effectiveAmount * 0.02),
             discountText: `Earns ${formatCurrency(Math.round(effectiveAmount * 0.02))} Cashback`,
             summary: 'Pay utility bills via Amazon Pay BBPS with Amazon Pay ICICI card for flat 2% statement cashback without monthly limits.',
-            stackingTip: `Route via Amazon Pay BBPS using Amazon Pay ICICI to claim 2% direct cashback on utility bills!`
+            stackingTip: `Route via Amazon Pay BBPS using Amazon Pay ICICI to claim 2% direct cashback on utility bills!`,
+            verificationTag: 'Automatic Statement Credit'
         });
         offers.push({
             platform: 'CRED Pay BBPS',
             categoryIcon: 'bi-wallet2',
             routeType: 'Payment App Route',
+            offerType: 'bank_card_offer',
+            applicationMethod: 'Pay utility bill on CRED app to unlock instant cashback scratchcard + burn Cred coins',
             badge: 'Cashback & Coin Burn',
-            couponCode: 'CRED50',
+            couponCode: null,
             discountAmount: 50,
             summary: 'Pay utility bills via CRED to earn instant cashback scratchcards plus burn Cred coins.',
-            stackingTip: `Pay on CRED using ${bestCardName || 'your card'} to double dip on CRED rewards + card points.`
+            stackingTip: `Pay on CRED using ${bestCardName || 'your card'} to double dip on CRED rewards + card points.`,
+            verificationTag: 'In-App Cashback Scratchcard'
         });
     } else {
         // Route 3: Generic Affiliate Cash-Back Route (CashKaro / EarnKaro)
@@ -320,12 +526,15 @@ export function generateDynamicFallbackOffers(queryText, effectiveAmount, bestCa
             platform: 'CashKaro / EarnKaro',
             categoryIcon: 'bi-cash-coin',
             routeType: 'Affiliate Route',
+            offerType: 'statement_cashback',
+            applicationMethod: 'Click through CashKaro before purchasing; cash transfers directly to your bank account',
             badge: 'Extra 2%–6% Real Cash',
-            couponCode: 'CKEXTRA',
+            couponCode: null,
             discountAmount: Math.round(effectiveAmount * 0.03),
             discountText: `Extra ~${formatCurrency(Math.round(effectiveAmount * 0.03))} into Bank`,
             summary: 'Click through CashKaro before purchasing to earn real cash transferrable directly to your bank account.',
-            stackingTip: `Route through CashKaro -> checkout with ${bestCardName || 'your card'} to pocket real bank cashback PLUS credit card cashback simultaneously!`
+            stackingTip: `Route through CashKaro -> checkout with ${bestCardName || 'your card'} to pocket real bank cashback PLUS credit card cashback simultaneously!`,
+            verificationTag: 'Direct Bank Transfer Cashback'
         });
     }
 
@@ -365,15 +574,19 @@ export async function getAICardRecommendation(queryText, spendAmount = null) {
         let isExcluded = evaluation.isExcluded;
         let exclusionReason = evaluation.exclusionReason;
 
+        // Incorporate lifestyle & BOGO perk values into total savings
+        const perkValue = Number(evaluation.perkValue || 0);
+        const baseCashback = Math.round(cashbackEarned || (effectiveAmount * applicableRate) / 100);
+        let totalSavings = isExcluded ? 0 : Math.round(evaluation.effectiveSavings !== undefined ? evaluation.effectiveSavings : (baseCashback + perkValue));
+
         // If user is paying a credit card bill, credit cards are strictly disallowed by RBI
         if (isCCBill) {
             applicableRate = 0;
             cashbackEarned = 0;
+            totalSavings = 0;
             isExcluded = true;
             exclusionReason = 'RBI Regulation: Credit cards cannot be paid using another credit card.';
         }
-
-        const calculatedCashback = isExcluded ? 0 : Math.round(cashbackEarned || (effectiveAmount * applicableRate) / 100);
 
         return {
             name: c.name,
@@ -384,9 +597,14 @@ export async function getAICardRecommendation(queryText, spendAmount = null) {
             dueDate: c.dueDate,
             floatDays: c.floatDays,
             applicableRate,
-            cashbackEarned: calculatedCashback,
-            cashbackAmount: calculatedCashback,
+            cashbackEarned: totalSavings,
+            cashbackAmount: totalSavings,
+            baseCashback,
+            perkValue,
+            perkBadge: evaluation.perkBadge,
             tierName: evaluation.tierName,
+            notes: evaluation.notes,
+            specialMilestoneNote: evaluation.specialMilestoneNote,
             isExcluded,
             exclusionReason
         };
@@ -399,14 +617,22 @@ export async function getAICardRecommendation(queryText, spendAmount = null) {
 Your mission is to analyze the user's active credit and debit cards, recommend the optimal card/mode to pay, and formulate the most lucrative multi-route stacking strategy across portals, payment gateways, and voucher engines!
 
 Rules & Logic:
-1. STRICT RANKING BY MAXIMUM RUPEE RETURN (HIGHEST CASHBACK AMOUNT WINS):
+1. STRICT RANKING BY MAXIMUM RUPEE RETURN (HIGHEST CASHBACK + PERK VALUE WINS):
    - You MUST pick the card with the HIGHEST cashbackAmount (₹) as "bestCard".
-   - Never pick a 1.5% base card over a 5% or 10% category-specific card.
-   - If two cards offer the same rate, designate the uncapped card as "bestCard".
-2. Merchant Alignment & Caps:
-   - Amazon purchases -> Amazon Pay ICICI (5% unlimited) or HDFC Millennia (5% up to ₹1,000 cap).
-   - Dining / Swiggy / Zomato / Blinkit / Instamart -> HSBC Live+ (10% up to ₹1,200 cap).
-   - UPI QR scans -> Kiwi RuPay (2% or 1.5%).
+   - Rupee return incorporates direct statement cashback PLUS verified card perks (e.g. Buy 1 Get 1 Free movie tickets up to ₹250 on District App / BookMyShow for HSBC Live+, or airport lounge access).
+   - If a card has an active BOGO movie ticket offer (e.g. HSBC Live+ BOGO on District App & BookMyShow saving up to ₹250 on Saturdays), it saves up to ₹250 per booking — designate it as the #1 "bestCard" for movies!
+2. Generic Searches & Category Alignment (When user searches simply without merchant/brand):
+   - Flights / Airlines / Air Travel / Hotels ->
+     * EaseMyTrip is the #1 booking portal recommendation: Flat ₹0 convenience fee with promo code 'EMTNCF' (saves ₹350–₹500 per passenger at checkout). Runner-up: MakeMyTrip / Cleartrip.
+     * Card recommendation: Pick the card with the highest travel return (e.g. HSBC Live+ 1.5% uncapped base return OR Kiwi RuPay 1.5% OR Amazon Pay ICICI 1%–2% on partner apps). Highlight complimentary airport lounge access (e.g. HSBC Live+ 3 lounges/yr: 2 domestic + 1 international).
+     * Note: HDFC Millennia earns 1% base return on flights (its 5% partner tier covers Uber under travel, NOT flights or airlines).
+   - Movies / Cinema / Entertainment -> HSBC Live+ is the #1 pick: Buy 1 Get 1 Free (BOGO up to ₹250 off on 2nd ticket every Saturday) on District App (by Zomato) & BookMyShow! Total savings is ₹250 BOGO ticket discount + 1.5% cashback! Runner-up: HDFC Millennia (5% CashPoints on BookMyShow) or Amazon Pay ICICI (2% on BMS via Amazon Pay).
+   - Medicine / Pharmacy / Doctor -> Best strategy: Tata 1mg (5%–10% NeuCoins with Tata Neu card), Apollo 24|7 or Netmeds vouchers on HDFC SmartBuy / Gyftr (5%–10% effective value / 3X–5X multiplier), or Kiwi RuPay (2% UPI QR at local chemist).
+   - Dining / Restaurants / Food -> HSBC Live+ is the #1 pick: Flat 10% accelerated statement cashback (capped at ₹1,200/mo). Stack with Swiggy Dineout or Zomato District Dining for up to 25% instant table discount!
+   - Groceries / Quick Commerce -> HSBC Live+ is the #1 pick: Flat 10% on Blinkit, Zepto, Swiggy Instamart, BigBasket (capped at ₹1,200/mo). Local kirana -> Kiwi RuPay (2% UPI).
+   - Amazon Purchases -> Amazon Pay ICICI (5% unlimited for Prime) or HDFC Millennia (5% up to ₹1,000 cap).
+   - Utilities & Recharges -> Amazon Pay ICICI (2% unlimited via Amazon Pay BBPS) or Airtel Axis (25% on Airtel, 10% on utilities via Airtel Thanks).
+   - UPI QR Scans at local vendors -> Kiwi RuPay (2% or 1.5%).
    - General retail -> Highest uncapped base rate.
 3. CRITICAL RBI RULE FOR CREDIT CARD BILL PAYMENTS:
    ${isCCBill ? `
@@ -424,15 +650,20 @@ Rules & Logic:
    - NEVER trigger a surchargeNotice for routine flight, train, or movie portal convenience fees!
    - Surcharge notices are STRICTLY for merchant credit card payment surcharges (e.g., 1% fuel surcharge at petrol pumps, 1%-2% rent payment portal charges, or wallet reloads).
    - If no merchant surcharge applies, surchargeNotice MUST be { "hasNotice": false, "message": null }.
-5. DYNAMIC MULTI-ROUTE SAVINGS (PORTALS, GATEWAYS, VOUCHERS & STACKING):
-   - Formulate 2 to 4 of the most advantageous, high-ROI avenues available in India:
-     * Route A: Primary Booking Portal / Aggregator with Promo Code (e.g. EaseMyTrip zero fee promo 'EMTNCF', MakeMyTrip, Agoda, Ixigo, Swiggy, Zomato, Croma, Nykaa, etc.)
-     * Route B: Payment Gateway / App Route (e.g. Razorpay Magic checkout, CRED Pay BBPS cashback, Amazon Pay balance, Paytm, Cashfree, Simpl)
-     * Route C: Voucher Multiplier Route (e.g. Buying brand vouchers on HDFC SmartBuy / Gyftr / Tata Neu first with credit card to get 3X–10X multiplier reward points or 5%–10% instant discount before checkout)
-     * Route D: Zero-Fee / Cash-Back Stacking Route (e.g. Zero convenience fee, zero PG fee, or CashKaro/EarnKaro affiliate cash transferrable to bank)
-   - Use ONLY realistic, verified, widely known promo codes (e.g. 'EMTNCF', 'NOFEES', 'APAYBILL', 'CRED50', 'SWIGGYIT', 'SMARTBUY', or 'AUTOAPPLIED').
-   - Calculate the realistic rupee savings ("discountAmount") based on the spend amount (₹${effectiveAmount}).
-   - For "summary": Write 1 to 2 crisp, bite-sized, easily skimmable sentences (max 25 words). Clearly state WHAT action to take and the EXACT rupee/percentage return.
+5. REAL-TIME APPLICATION MECHANISMS (CRITICAL - NO FAKE / HALLUCINATED PROMO CODES):
+   - In India, most credit card benefits (BOGO movies, dining discounts, bill cashback, SmartBuy multipliers) are APPLIED AT CHECKOUT via Bank Offers or CREDITED TO THE STATEMENT, NOT through promo codes!
+   - NEVER hallucinate fake promo codes (like 'BMSBOGO', 'DISTRICTBOGO', 'APAYBILL', 'SWIGGYIT', 'DINEOUT', 'SMARTBUY'). Fake codes fail when users copy and paste them into coupon boxes!
+   - For every offer in "platformOffers", you MUST specify:
+     * "offerType": Must be one of:
+       - "bank_card_offer": Selected under Bank Offers on the checkout screen (e.g. District App / BookMyShow BOGO, Amazon/Flipkart bank sale discount). Set couponCode: null.
+       - "statement_cashback": Automatically credited to the monthly card statement / Amazon Pay balance (e.g. Amazon Pay ICICI 5% or 2% on bills, HSBC Live+ 10%). Set couponCode: null.
+       - "voucher_multiplier": User purchases brand gift cards on HDFC SmartBuy / Gyftr / Tata Neu before checkout to earn 3X–10X reward points. Set couponCode: null.
+       - "upi_reward": Earned by scanning merchant UPI QR code using linked RuPay credit card (e.g. Kiwi RuPay). Set couponCode: null.
+       - "promo_code": Typable coupon code ONLY when a genuine, verified, live promo code exists (e.g. EaseMyTrip 'EMTNCF' for zero convenience fee, 'CRED50'). If no genuine code exists, DO NOT invent one.
+     * "applicationMethod": Clear, actionable step-by-step user instruction (e.g. "Select under 'Bank Offers' on BookMyShow/District at checkout - no promo code needed", or "Buy brand voucher on SmartBuy portal using your card before checkout", or "Auto-credited to monthly statement").
+     * "couponCode": Alphanumeric string ONLY if offerType is "promo_code" and the code is 100% genuine. Otherwise strictly null!
+   - Calculate realistic rupee savings ("discountAmount") based on the spend amount (₹${effectiveAmount}).
+   - For "summary": Write 1 to 2 crisp, bite-sized sentences (max 25 words). Clearly state WHAT action to take and the EXACT rupee/percentage return.
    - For "stackingTip": Write a sharp, actionable combo advice in 1 sentence (max 20 words) specifying which card to stack and the total combined return.
 6. Output Format:
    - Respond ONLY with a clean valid JSON object matching the exact schema below.
@@ -456,15 +687,17 @@ Expected JSON Schema:
     {
       "platform": "string",
       "routeType": "string",
+      "offerType": "bank_card_offer | statement_cashback | voucher_multiplier | upi_reward | promo_code",
+      "applicationMethod": "string",
       "categoryIcon": "string",
       "badge": "string",
-      "couponCode": "string",
+      "couponCode": "string or null",
       "discountAmount": number,
       "discountText": "string",
       "summary": "string",
       "stackingTip": "string",
       "isVerified": true,
-      "verificationTag": "Verified Evergreen / Active Portal Promo / Bank Offer"
+      "verificationTag": "Bank Card Offer | Statement Credit | SmartBuy Multiplier | Verified Promo"
     }
   ],
   "cibilWarning": {
@@ -571,12 +804,60 @@ ${JSON.stringify(userDebitCards, null, 2)}`;
         parsedResult.platformOffers = generateDynamicFallbackOffers(queryText, effectiveAmount, bestCardName, bestCashback);
     }
 
-    // Mark platformOffers with verification tags
-    parsedResult.platformOffers = parsedResult.platformOffers.map(o => ({
-        ...o,
-        isVerified: true,
-        verificationTag: o.verificationTag || (o.couponCode === 'EMTNCF' || o.couponCode === 'NOFEES' || o.couponCode === 'SMARTBUY' ? 'Verified Evergreen' : 'Verified Deal')
-    }));
+    // Normalize and sanitize platformOffers to prevent fake promo codes & ensure accurate mechanism display
+    parsedResult.platformOffers = parsedResult.platformOffers.map(o => {
+        let offerType = o.offerType;
+        let couponCode = o.couponCode;
+        let appMethod = o.applicationMethod;
+
+        // Detect if couponCode is a placeholder or fake code
+        if (couponCode && !isAuthenticPromoCode(couponCode, offerType)) {
+            couponCode = null;
+        }
+
+        if (!offerType) {
+            const lowRoute = (o.routeType || '').toLowerCase();
+            const lowPlatform = (o.platform || '').toLowerCase();
+            if (couponCode) {
+                offerType = 'promo_code';
+            } else if (lowRoute.includes('voucher') || lowPlatform.includes('smartbuy') || lowPlatform.includes('gyftr')) {
+                offerType = 'voucher_multiplier';
+            } else if (lowRoute.includes('statement') || lowRoute.includes('cashback') || lowPlatform.includes('amazon pay')) {
+                offerType = 'statement_cashback';
+            } else if (lowRoute.includes('upi') || lowPlatform.includes('kiwi') || lowPlatform.includes('rupay')) {
+                offerType = 'upi_reward';
+            } else {
+                offerType = 'bank_card_offer';
+            }
+        }
+
+        if (!appMethod) {
+            if (offerType === 'bank_card_offer') appMethod = 'Select under Bank/Card Offers at checkout';
+            else if (offerType === 'statement_cashback') appMethod = 'Auto-credited to monthly card statement';
+            else if (offerType === 'voucher_multiplier') appMethod = 'Buy voucher on SmartBuy/Gyftr before checkout';
+            else if (offerType === 'upi_reward') appMethod = 'Scan merchant QR with linked RuPay card';
+            else if (offerType === 'promo_code') appMethod = 'Enter promo code at checkout';
+        }
+
+        let verTag = o.verificationTag;
+        if (!verTag) {
+            if (offerType === 'bank_card_offer') verTag = 'Bank Card Benefit';
+            else if (offerType === 'statement_cashback') verTag = 'Statement Credit';
+            else if (offerType === 'voucher_multiplier') verTag = 'SmartBuy Multiplier';
+            else if (offerType === 'upi_reward') verTag = 'UPI Cashback';
+            else if (couponCode === 'EMTNCF') verTag = 'Verified Evergreen';
+            else verTag = 'Verified Offer';
+        }
+
+        return {
+            ...o,
+            offerType,
+            applicationMethod: appMethod,
+            couponCode,
+            isVerified: true,
+            verificationTag: verTag
+        };
+    });
 
     return {
         result: parsedResult,
@@ -595,43 +876,89 @@ ${JSON.stringify(userDebitCards, null, 2)}`;
 // ============================================================================
 
 let activeCashbackCharts = {};
+const activeCashbackSeriesFilters = {};
 
-export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', customFinanceData = null) {
-    if (typeof document === 'undefined') return;
-    const canvas = document.getElementById(canvasId);
-    if (!canvas) return;
+function renderCashbackFilterChips(chipContainer, items, selectedSet, onSelect) {
+    if (!chipContainer) return;
+    chipContainer.textContent = '';
+    if (!Array.isArray(items) || items.length === 0) return;
 
+    const isAll = !(selectedSet instanceof Set) || selectedSet.size === 0;
+    const buildChip = (seriesKey, label, color) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chart-filter-chip';
+        btn.dataset.series = seriesKey;
+        const isActive = seriesKey === 'all' ? isAll : (!isAll && selectedSet.has(seriesKey));
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+
+        if (color) {
+            const dot = document.createElement('span');
+            dot.className = 'chip-dot';
+            dot.style.background = color;
+            btn.appendChild(dot);
+        }
+        btn.appendChild(document.createTextNode(label));
+        btn.addEventListener('click', () => onSelect(seriesKey));
+        return btn;
+    };
+
+    chipContainer.appendChild(buildChip('all', 'All', null));
+    items.forEach(({ seriesKey, label, color }) => {
+        chipContainer.appendChild(buildChip(seriesKey, label, color));
+    });
+}
+
+export function destroyMonthlyCashbackChart(canvasId = 'monthlyCashbackChart') {
     if (activeCashbackCharts[canvasId]) {
         try {
             activeCashbackCharts[canvasId].destroy();
         } catch (_) {}
         delete activeCashbackCharts[canvasId];
     }
+}
+
+export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', customFinanceData = null) {
+    if (typeof document === 'undefined') return;
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+
+    const chipContainer = document.getElementById(`${canvasId}FilterChips`)
+        || (canvasId === 'monthlyCashbackChart' ? document.getElementById('monthlyCashbackFilterChips') : null);
+
+    destroyMonthlyCashbackChart(canvasId);
 
     const data = customFinanceData || bridge.getFinanceData() || {};
     const cardsObj = data.creditCards || {};
-    const cards = Object.values(cardsObj).filter(c => (c.type || 'credit-card') === 'credit-card');
+    const cardEntries = Object.entries(cardsObj).filter(([, c]) => (
+        c && typeof c === 'object' && (c.type || 'credit-card') === 'credit-card'
+    ));
 
-    if (cards.length === 0) {
+    if (cardEntries.length === 0) {
+        if (chipContainer) chipContainer.textContent = '';
         return;
     }
 
     // Collect all historical months across all cards
     const monthsSet = new Set();
-    cards.forEach(c => {
+    cardEntries.forEach(([, c]) => {
         Object.keys(c.balances || {}).forEach(m => monthsSet.add(m));
     });
     const sortedMonths = Array.from(monthsSet).sort();
-    if (sortedMonths.length === 0) return;
+    if (sortedMonths.length === 0) {
+        if (chipContainer) chipContainer.textContent = '';
+        return;
+    }
 
     // Use up to the last 10 recorded months
     const targetMonths = sortedMonths.slice(-10);
 
     const monthLabels = targetMonths.map(m => {
-        const parts = m.split('-');
+        const parts = String(m).split('-');
         const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         const mIdx = parseInt(parts[1], 10) - 1;
-        return `${monthNames[mIdx]} '${parts[0].slice(2)}`;
+        return monthNames[mIdx] && parts[0] ? `${monthNames[mIdx]} '${parts[0].slice(2)}` : String(m);
     });
 
     // Card colors
@@ -654,7 +981,7 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
     let allTimeGrandTotal = 0;
 
     // Build per-card bar datasets
-    const cardDatasets = cards.map((card, idx) => {
+    const cardDatasets = cardEntries.map(([cardId, card], idx) => {
         const preset = detectCardPreset(card.name, card.issuer);
         const color = (preset?.id && CARD_COLORS[preset.id]) || FALLBACK_PALETTE[idx % FALLBACK_PALETTE.length];
 
@@ -685,6 +1012,8 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
         });
 
         return {
+            seriesKey: `card_${cardId}`,
+            chipColor: color.border,
             type: 'bar',
             label: card.name || 'Card',
             data: cardMonthlyCashback,
@@ -698,19 +1027,25 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
 
     // Total Line Dataset
     const totalLineDataset = {
+        seriesKey: 'total',
+        chipColor: '#10b981',
         type: 'line',
         label: 'Total Cashback',
         data: monthlyTotals,
         borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+        backgroundColor: 'rgba(16, 185, 129, 0.14)',
         borderWidth: 2.5,
+        defaultBorderWidth: 2.5,
         tension: 0.35,
         pointRadius: 4,
+        defaultPointRadius: 4,
         pointHoverRadius: 6,
+        pointHitRadius: 20,
         pointBackgroundColor: '#10b981',
         pointBorderColor: '#ffffff',
         pointBorderWidth: 1.5,
         fill: false,
+        defaultFill: false,
         yAxisID: 'y'
     };
 
@@ -725,10 +1060,69 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
 
     if (typeof Chart === 'undefined') return;
 
+    const allDatasets = [totalLineDataset, ...cardDatasets];
+    if (!(activeCashbackSeriesFilters[canvasId] instanceof Set)) {
+        activeCashbackSeriesFilters[canvasId] = new Set();
+    }
+    const selectedSet = activeCashbackSeriesFilters[canvasId];
+    const validKeys = new Set(allDatasets.map(ds => ds.seriesKey));
+    for (const k of Array.from(selectedSet)) {
+        if (!validKeys.has(k)) selectedSet.delete(k);
+    }
+
+    const applyCashbackVisibility = (datasets, selectedKeys) => {
+        const showAll = !(selectedKeys instanceof Set) || selectedKeys.size === 0;
+        const singleLineIsolated = !showAll && selectedKeys.size === 1 && selectedKeys.has('total');
+        datasets.forEach((ds) => {
+            const isSelected = showAll || selectedKeys.has(ds.seriesKey);
+            ds.hidden = !isSelected;
+            if (ds.seriesKey === 'total') {
+                ds.fill = singleLineIsolated;
+                ds.borderWidth = singleLineIsolated ? 3 : (ds.defaultBorderWidth || 2.5);
+                ds.pointRadius = singleLineIsolated ? 5 : (ds.defaultPointRadius || 4);
+            }
+        });
+    };
+
+    if (chipContainer) {
+        applyCashbackVisibility(allDatasets, selectedSet);
+        const chipItems = allDatasets.map(ds => ({
+            seriesKey: ds.seriesKey,
+            label: ds.label,
+            color: ds.chipColor
+        }));
+        const handleSelect = (seriesKey) => {
+            if (!seriesKey || seriesKey === 'all') {
+                selectedSet.clear();
+            } else if (selectedSet.has(seriesKey)) {
+                selectedSet.delete(seriesKey);
+            } else {
+                selectedSet.add(seriesKey);
+                if (allDatasets.length > 0 && allDatasets.every(ds => selectedSet.has(ds.seriesKey))) {
+                    selectedSet.clear();
+                }
+            }
+
+            const chartInstance = activeCashbackCharts[canvasId];
+            if (chartInstance?.data?.datasets) {
+                applyCashbackVisibility(chartInstance.data.datasets, selectedSet);
+                chartInstance.update();
+            }
+            const isAll = selectedSet.size === 0;
+            chipContainer.querySelectorAll('.chart-filter-chip').forEach((btn) => {
+                const key = btn.dataset.series;
+                const isActive = key === 'all' ? isAll : (!isAll && selectedSet.has(key));
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+            });
+        };
+        renderCashbackFilterChips(chipContainer, chipItems, selectedSet, handleSelect);
+    }
+
     activeCashbackCharts[canvasId] = new Chart(canvas, {
         data: {
             labels: monthLabels,
-            datasets: [totalLineDataset, ...cardDatasets]
+            datasets: allDatasets
         },
         options: {
             responsive: true,
@@ -739,6 +1133,7 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
             },
             plugins: {
                 legend: {
+                    display: !chipContainer,
                     position: 'top',
                     labels: {
                         color: textColor,
@@ -774,7 +1169,7 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
                         color: textColor,
                         font: { size: 10 },
                         callback: function(value) {
-                            return '₹' + value;
+                            return '₹' + Number(value).toLocaleString('en-IN');
                         }
                     },
                     grid: { color: gridColor }
@@ -1311,9 +1706,8 @@ export async function runAICardOptimization() {
     }
 }
 
-function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = [], debitCards = []) {
-    const container = document.getElementById('cardAIResultsArea');
-    if (!container) return;
+export function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = [], debitCards = []) {
+    const container = typeof document !== 'undefined' ? document.getElementById('cardAIResultsArea') : null;
 
     const best = data.bestCard || {};
     const runnerUp = data.runnerUp;
@@ -1425,13 +1819,21 @@ function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = 
                                 </div>
                                 <div class="ai-comp-item-val-row">
                                     <span class="ai-comp-saving-amt">${c.isExcluded ? '₹0' : cardSavings}</span>
-                                    <span class="ai-comp-rate-pill">${c.isExcluded ? 'Excluded' : `+${c.applicableRate || 0}%`}</span>
+                                    <span class="ai-comp-rate-pill ${c.perkBadge ? 'ai-perk-rate-pill' : ''}">${c.isExcluded ? 'Excluded' : (c.perkBadge ? escapeHtml(c.perkBadge) : `+${c.applicableRate || 0}%`)}</span>
                                 </div>
                                 ${c.isExcluded && c.exclusionReason ? `
                                     <div class="ai-comp-excl-note" title="${escapeHtml(c.exclusionReason)}">
                                         <i class="bi bi-slash-circle text-muted"></i> ${escapeHtml(c.exclusionReason.length > 50 ? c.exclusionReason.slice(0, 50) + '...' : c.exclusionReason)}
                                     </div>
-                                ` : ''}
+                                ` : (c.tierName && c.tierName.includes('BOGO') ? `
+                                    <div class="ai-comp-perk-note text-success" title="${escapeHtml(c.tierName)}">
+                                        <i class="bi bi-ticket-perforated-fill"></i> ${escapeHtml(c.tierName)}
+                                    </div>
+                                ` : (c.specialMilestoneNote ? `
+                                    <div class="ai-comp-milestone-note text-muted" title="${escapeHtml(c.specialMilestoneNote)}">
+                                        <i class="bi bi-info-circle"></i> ${escapeHtml(c.specialMilestoneNote.length > 55 ? c.specialMilestoneNote.slice(0, 55) + '...' : c.specialMilestoneNote)}
+                                    </div>
+                                ` : ''))}
                             </div>
                         `;
                     }).join('')}
@@ -1463,8 +1865,8 @@ function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = 
 
                 <div class="ai-offers-grid">
                     ${platformOffers.map((offer, idx) => {
-                        const coupon = offer.couponCode || 'APPLY_DEAL';
-                        const isAuto = coupon.toLowerCase().includes('auto') || coupon.toLowerCase().includes('applied');
+                        const isPromo = isAuthenticPromoCode(offer.couponCode, offer.offerType);
+                        const coupon = isPromo ? offer.couponCode : '';
                         const icon = resolveOfferIcon(offer);
                         const rawRoute = resolveOfferRouteType(offer);
                         
@@ -1483,6 +1885,42 @@ function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = 
                             if (vt.includes('evergreen')) verLabel = 'Evergreen';
                             else if (vt.includes('bank')) verLabel = 'Bank Offer';
                             else if (vt.includes('promo')) verLabel = 'Active Promo';
+                        }
+
+                        // Determine real-world mechanism styling and labels when not a typable promo code
+                        const ot = offer.offerType || '';
+                        const pLow = (offer.platform || '').toLowerCase();
+
+                        let methodClass = 'bank-card-method';
+                        let methodIcon = 'bi-credit-card-2-front-fill';
+                        let methodTag = 'Bank Card Offer';
+                        let methodPill = 'No Code Needed';
+                        let methodDesc = offer.applicationMethod || 'Select under Credit Card / Bank Offers at checkout';
+
+                        if (ot === 'voucher_multiplier' || rLow.includes('voucher') || pLow.includes('smartbuy') || pLow.includes('gyftr')) {
+                            methodClass = 'voucher-method';
+                            methodIcon = 'bi-gift-fill';
+                            methodTag = 'Voucher Multiplier';
+                            methodPill = 'Pre-Purchase Voucher';
+                            methodDesc = offer.applicationMethod || 'Buy brand voucher on SmartBuy/Gyftr before checkout';
+                        } else if (ot === 'statement_cashback' || rLow.includes('statement') || rLow.includes('cashback') || pLow.includes('amazon pay')) {
+                            methodClass = 'auto-cashback-method';
+                            methodIcon = 'bi-wallet2';
+                            methodTag = 'Statement Credit';
+                            methodPill = 'Auto-Credited';
+                            methodDesc = offer.applicationMethod || 'Cashback auto-credited to monthly statement';
+                        } else if (ot === 'upi_reward' || rLow.includes('upi') || pLow.includes('kiwi') || pLow.includes('rupay')) {
+                            methodClass = 'upi-method';
+                            methodIcon = 'bi-qr-code-scan';
+                            methodTag = 'UPI Scan & Pay';
+                            methodPill = 'Instant Reward';
+                            methodDesc = offer.applicationMethod || 'Scan merchant QR with linked RuPay card';
+                        } else if (ot === 'bank_card_offer' || rLow.includes('bank') || rLow.includes('bogo')) {
+                            methodClass = 'bank-card-method';
+                            methodIcon = 'bi-credit-card-2-front-fill';
+                            methodTag = 'Bank Card Offer';
+                            methodPill = 'No Code Needed';
+                            methodDesc = offer.applicationMethod || 'Select under Bank/Card Offers at checkout';
                         }
 
                         // Standout savings text with clean whole-number formatting (no messy .00)
@@ -1518,14 +1956,26 @@ function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = 
                                 </div>
 
                                 <div class="ai-coupon-container">
-                                    <div class="ai-coupon-box" onclick="window.copyAICouponCode('${escapeHtml(coupon)}', this)" title="Click to copy promo code">
-                                        <span class="ai-coupon-tag">CODE</span>
-                                        <span class="ai-coupon-text">${escapeHtml(coupon)}</span>
-                                        <button type="button" class="ai-coupon-copy-btn" aria-label="Copy promo code">
-                                            <i class="bi ${isAuto ? 'bi-check2' : 'bi-clipboard'}"></i>
-                                            <span>${isAuto ? 'Auto' : 'Copy'}</span>
-                                        </button>
-                                    </div>
+                                    ${isPromo ? `
+                                        <div class="ai-coupon-box" onclick="window.copyAICouponCode('${escapeHtml(coupon)}', this)" title="Click to copy promo code">
+                                            <span class="ai-coupon-tag">CODE</span>
+                                            <span class="ai-coupon-text">${escapeHtml(coupon)}</span>
+                                            <button type="button" class="ai-coupon-copy-btn" aria-label="Copy promo code">
+                                                <i class="bi bi-clipboard"></i>
+                                                <span>Copy</span>
+                                            </button>
+                                        </div>
+                                    ` : `
+                                        <div class="ai-offer-mechanism ${methodClass}">
+                                            <span class="ai-mechanism-tag">
+                                                <i class="bi ${methodIcon}"></i> ${escapeHtml(methodTag)}
+                                            </span>
+                                            <span class="ai-mechanism-text">${escapeHtml(methodDesc)}</span>
+                                            <span class="ai-no-code-pill">
+                                                <i class="bi bi-shield-check"></i> ${escapeHtml(methodPill)}
+                                            </span>
+                                        </div>
+                                    `}
                                     <span class="ai-discount-tag" title="${escapeHtml(savingsDisplay)}">
                                         <i class="bi bi-tag-fill"></i>
                                         <span>${escapeHtml(savingsDisplay)}</span>
@@ -1574,7 +2024,10 @@ function renderAIAdvisorResults(data, rawReasoning, modelName, evaluatedCards = 
         </div>
     `;
 
-    container.innerHTML = html;
+    if (container) {
+        container.innerHTML = html;
+    }
+    return html;
 }
 
 /**
@@ -1649,6 +2102,7 @@ if (typeof window !== 'undefined') {
     window.copyAICouponCode = copyAICouponCode;
     window.runMonthlyCashbackAudit = runMonthlyCashbackAudit;
     window.renderMonthlyCashbackChart = renderMonthlyCashbackChart;
+    window.destroyMonthlyCashbackChart = destroyMonthlyCashbackChart;
     window.renderFeeWaiverTracker = renderFeeWaiverTracker;
     window.runPortfolioReview = runPortfolioReview;
 
