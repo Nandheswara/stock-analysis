@@ -47,14 +47,29 @@ export default {
     }
 
     try {
-      const apiKey = env?.NVIDIA_API_KEY || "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";
+      const incomingAuth = request.headers.get("Authorization")?.trim();
+      const serverKey = env?.NVIDIA_API_KEY?.trim();
+      const authHeader = incomingAuth
+        ? (incomingAuth.startsWith("Bearer ") ? incomingAuth : `Bearer ${incomingAuth}`)
+        : (serverKey ? (serverKey.startsWith("Bearer ") ? serverKey : `Bearer ${serverKey}`) : null);
+
+      if (!authHeader) {
+        return new Response(
+          JSON.stringify({ error: "NVIDIA_API_KEY secret is not configured on Cloudflare Worker." }),
+          {
+            status: 500,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          }
+        );
+      }
+
       const body = await request.json();
 
       const nvidiaResponse = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`,
+          "Authorization": authHeader,
           "User-Agent": "EquityLabs/1.0"
         },
         body: JSON.stringify(body),

@@ -1179,6 +1179,17 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
     });
 }
 
+function renderAIErrorState(container, title, message) {
+    if (!container) return;
+    container.style.display = 'block';
+    container.innerHTML = `
+        <div class="ai-alert-badge alert-surcharge" role="alert">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <div><strong>${escapeHtml(title)}:</strong> ${escapeHtml(message)}</div>
+        </div>
+    `;
+}
+
 export async function runMonthlyCashbackAudit() {
     const auditContainer = document.getElementById('aiAuditResultArea');
     const loadingArea = document.getElementById('aiAuditLoadingArea');
@@ -1306,7 +1317,9 @@ Respond ONLY with this JSON schema:
         auditContainer.innerHTML = html;
     } catch (err) {
         loadingArea.style.display = 'none';
-        bridge.showToast(err.message || 'Audit failed', 'danger');
+        const msg = err.message || 'Audit failed';
+        renderAIErrorState(auditContainer, 'AI Audit Error', msg);
+        bridge.showToast(msg, 'danger');
     }
 }
 
@@ -1532,7 +1545,9 @@ Respond ONLY with this JSON schema:
         container.innerHTML = html;
     } catch (err) {
         loadingArea.style.display = 'none';
-        bridge.showToast(err.message || 'Portfolio review failed', 'danger');
+        const msg = err.message || 'Portfolio review failed';
+        renderAIErrorState(container, 'Portfolio Review Error', msg);
+        bridge.showToast(msg, 'danger');
     }
 }
 
@@ -1700,7 +1715,9 @@ export async function runAICardOptimization() {
     } catch (err) {
         console.error('[AI Advisor Error]', err);
         if (loadingArea) loadingArea.style.display = 'none';
-        bridge.showToast(err.message || 'Failed to fetch AI card recommendation', 'danger');
+        const msg = err.message || 'Failed to fetch AI card recommendation';
+        renderAIErrorState(resultsArea, 'AI Advisor Error', msg);
+        bridge.showToast(msg, 'danger');
     } finally {
         if (submitBtn) submitBtn.disabled = false;
     }

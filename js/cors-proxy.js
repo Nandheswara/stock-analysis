@@ -18,7 +18,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     })
     res.end()
     return
@@ -44,8 +44,12 @@ const server = http.createServer(async (req, res) => {
         let body = ''
         for await (const chunk of req) body += chunk
 
-        const apiKey = req.headers['authorization'] || process.env.NVIDIA_API_KEY || 'Bearer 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'
-        const authHeader = apiKey.startsWith('Bearer ') ? apiKey : `Bearer ${apiKey}`
+        const rawKey = (req.headers['authorization'] || process.env.NVIDIA_API_KEY || '').trim()
+        if (!rawKey) {
+          sendJSON(res, 500, { error: 'NVIDIA_API_KEY environment variable is not set on local proxy.' })
+          return
+        }
+        const authHeader = rawKey.startsWith('Bearer ') ? rawKey : `Bearer ${rawKey}`
 
         try {
           const nvidiaRes = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
