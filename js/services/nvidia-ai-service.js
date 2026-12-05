@@ -18,7 +18,8 @@ const STORAGE_KEYS = {
 // Default public proxy or local fallback
 const DEFAULT_CONFIG = {
     model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
-    apiKey: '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',
+    // Keep empty on the client: the Cloudflare Worker / local proxy injects NVIDIA_API_KEY server-side
+    apiKey: '',
     // In local dev it tries local proxy, in production it uses Cloudflare Worker proxy or direct if CORS supported
     localProxyUrl: 'http://localhost:8080/nvidia/chat',
     defaultWorkerUrl: 'https://equity-card-ai.nandheswara21.workers.dev'
@@ -134,10 +135,20 @@ export async function callNvidiaChat(messages, options = {}) {
         let errMessage = `HTTP ${response.status} ${response.statusText}`;
         try {
             const errJson = await response.json();
-            errMessage = errJson.error?.message || errJson.error || errJson.message || errMessage;
+            errMessage = errJson.error?.message || errJson.error || errJson.detail || errJson.message || errMessage;
         } catch (_) {
             const errText = await response.text();
             if (errText) errMessage = errText.slice(0, 200);
+        }
+
+        if (response.status === 401 || response.status === 403 || /authorization failed/i.test(errMessage)) {
+            throw new Error('NVIDIA AI Error: API key is expired, revoked, or invalid. Update the NVIDIA_API_KEY secret in your Cloudflare Worker.');
+        }
+        if (response.status === 402) {
+            throw new Error('NVIDIA AI Error: API credits exhausted. Check your NVIDIA NIM account quota.');
+        }
+        if (response.status === 429) {
+            throw new Error('NVIDIA AI Error: Rate limit or quota exceeded. Please try again shortly.');
         }
         throw new Error(`NVIDIA AI Error: ${errMessage}`);
     }
