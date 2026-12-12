@@ -65,7 +65,14 @@ import {
     getMonthsDifference
 } from './firebase-finance-service.js';
 
-import { log } from './utils.js';
+import {
+    log,
+    SHORT_MONTH_NAMES,
+    isValidMonthKey,
+    shiftMonthKey,
+    getContinuousMonthsBetween,
+    formatMonthShortLabel
+} from './utils.js';
 import { 
     registerForecastBridge, 
     forecastConfig, 
@@ -127,6 +134,7 @@ registerHealthScoreBridge({
     getFinanceData: () => financeData,
     getCurrentMonth: () => currentMonth,
     getMonthDisplay,
+    getAnalyticsRange: () => getEffectiveAnalyticsRange(),
     formatCurrency,
     openModal,
     closeModal,
@@ -145,6 +153,7 @@ registerCardOptimizerBridge({
 registerCardAIAdvisorBridge({
     getFinanceData: () => financeData,
     getCurrentMonth: () => currentMonth,
+    getAnalyticsRange: () => getEffectiveAnalyticsRange(),
     showToast,
     saveCardMonthlyCashback: async (cardId, month, amount) => {
         try {
@@ -219,6 +228,13 @@ const chartSeriesFilters = {
     netWorth: new Set(),
     incomeExpense: new Set(),
     categoryTrend: new Set()
+};
+const ANALYTICS_RANGE_STORAGE_KEY = 'finance_analytics_range_v1';
+const ANALYTICS_VALID_MODES = new Set(['6m', '1y', 'all', 'custom']);
+let analyticsRangeState = {
+    mode: '6m',
+    fromMonth: '',
+    toMonth: ''
 };
 let unsubscribeFinance = null;
 let renderDebounceTimer = null;
@@ -1470,9 +1486,15 @@ function renderFinancialSummary() {
         badge.style.display = 'none';
     }
 
-    // Only save snapshot after initial load to avoid write storms on page load
-    // AND only if the month has actual data (not an empty month)
-    if (!isInitialLoad && !summary.isEmptyMonth) {
+    // Only save snapshot after initial load to avoid write storms on page load,
+    // never during Forecast Mode (which holds temporary projected data),
+    // and only if the month has actual data (not an empty month)
+    const isForecastActive = Boolean(forecastConfig && forecastConfig.isActive);
+    if (isForecastActive && snapshotSaveTimer) {
+        clearTimeout(snapshotSaveTimer);
+        snapshotSaveTimer = null;
+    }
+    if (!isInitialLoad && !isForecastActive && !summary.isEmptyMonth) {
         debouncedSnapshotSave(currentMonth, {
             totalExpenses: summary.expenditure,
             totalAssets: summary.totalAssets,
@@ -1492,8 +1514,10 @@ function renderFinancialSummary() {
  * Save snapshot to Firebase, debounced to avoid write storms
  */
 function debouncedSnapshotSave(month, data) {
+    if (forecastConfig && forecastConfig.isActive) return;
     if (snapshotSaveTimer) clearTimeout(snapshotSaveTimer);
     snapshotSaveTimer = setTimeout(() => {
+        if (forecastConfig && forecastConfig.isActive) return;
         saveMonthlySnapshot(month, data).catch(() => {});
     }, 3000);
 }
@@ -2254,35 +2278,385 @@ function renderInsurance() {
 // Charts
 // ========================================
 
+function getMaxSelectableAnalyticsMonth() {
+    if (forecastConfig && forecastConfig.isActive && isValidMonthKey(forecastConfig.targetMonth)) {
+        return forecastConfig.targetMonth;
+    }
+    return getCurrentMonthKey();
+}
+
+function getEffectiveAnalyticsRange() {
+    const mode = ANALYTICS_VALID_MODES.has(analyticsRangeState.mode) ? analyticsRangeState.mode : '6m';
+    const maxMonth = getMaxSelectableAnalyticsMonth();
+    const fallbackAnchor = (isValidMonthKey(currentMonth) && currentMonth <= maxMonth) ? currentMonth : maxMonth;
+
+    if (mode === 'custom') {
+        let toMonth = isValidMonthKey(analyticsRangeState.toMonth)
+            ? analyticsRangeState.toMonth
+            : fallbackAnchor;
+        if (maxMonth && toMonth > maxMonth) {
+            toMonth = maxMonth;
+        }
+        let fromMonth = isValidMonthKey(analyticsRangeState.fromMonth)
+            ? analyticsRangeState.fromMonth
+            : shiftMonthKey(toMonth, -5);
+        if (maxMonth && fromMonth > maxMonth) {
+            fromMonth = maxMonth;
+        }
+        if (fromMonth && toMonth && fromMonth > toMonth) {
+            [fromMonth, toMonth] = [toMonth, fromMonth];
+        }
+        return { mode: 'custom', fromMonth, toMonth, limit: null };
+    }
+    if (mode === '1y') {
+        return { mode: '1y', fromMonth: '', toMonth: currentMonth, limit: 12 };
+    }
+    if (mode === 'all') {
+        return { mode: 'all', fromMonth: '', toMonth: currentMonth, limit: null };
+    }
+    return { mode: '6m', fromMonth: '', toMonth: currentMonth, limit: 6 };
+}
+
+function loadAnalyticsRangeState() {
+    try {
+        const raw = localStorage.getItem(ANALYTICS_RANGE_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return;
+        const mode = ANALYTICS_VALID_MODES.has(parsed.mode) ? parsed.mode : '6m';
+        analyticsRangeState = {
+            mode,
+            fromMonth: isValidMonthKey(parsed.fromMonth) ? parsed.fromMonth : '',
+            toMonth: isValidMonthKey(parsed.toMonth) ? parsed.toMonth : ''
+        };
+    } catch (_) {}
+}
+
+function saveAnalyticsRangeState() {
+    try {
+        localStorage.setItem(ANALYTICS_RANGE_STORAGE_KEY, JSON.stringify(analyticsRangeState));
+    } catch (_) {}
+}
+
+let activeMonthPickerTarget = null;
+let monthPickerDisplayYear = new Date().getFullYear();
+
+function closeAnalyticsMonthPicker() {
+    activeMonthPickerTarget = null;
+    const popover = document.getElementById('analyticsMonthPickerPopover');
+    const fromBtn = document.getElementById('analyticsCustomFromBtn');
+    const toBtn = document.getElementById('analyticsCustomToBtn');
+    if (popover) popover.style.display = 'none';
+    if (fromBtn) {
+        fromBtn.classList.remove('active');
+        fromBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (toBtn) {
+        toBtn.classList.remove('active');
+        toBtn.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function ensureAnalyticsMonthPickerGridButtons(gridEl) {
+    if (!gridEl || gridEl.childElementCount === SHORT_MONTH_NAMES.length) return;
+    gridEl.textContent = '';
+    SHORT_MONTH_NAMES.forEach((name, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'month-picker-cell';
+        btn.dataset.monthIndex = String(idx + 1).padStart(2, '0');
+        btn.textContent = name;
+        gridEl.appendChild(btn);
+    });
+}
+
+function renderAnalyticsMonthPickerGrid() {
+    const gridEl = document.getElementById('monthPickerGrid');
+    const yearLabelEl = document.getElementById('monthPickerYearLabel');
+    const nextYearBtn = document.getElementById('monthPickerNextYear');
+    const hintEl = document.getElementById('monthPickerHint');
+    const currentBtn = document.getElementById('monthPickerCurrentBtn');
+    if (!gridEl || !yearLabelEl) return;
+
+    ensureAnalyticsMonthPickerGridButtons(gridEl);
+
+    const maxMonth = getMaxSelectableAnalyticsMonth();
+    const maxYear = parseInt(maxMonth.slice(0, 4), 10) || new Date().getFullYear();
+    if (monthPickerDisplayYear > maxYear) {
+        monthPickerDisplayYear = maxYear;
+    }
+
+    const range = getEffectiveAnalyticsRange();
+    const selectedMonth = activeMonthPickerTarget === 'from' ? range.fromMonth : range.toMonth;
+    const maxDisplay = formatMonthShortLabel(maxMonth, { includeYear: true, quoteYear: false });
+
+    yearLabelEl.textContent = String(monthPickerDisplayYear);
+    if (nextYearBtn) {
+        nextYearBtn.disabled = monthPickerDisplayYear >= maxYear;
+    }
+    if (hintEl) {
+        hintEl.textContent = activeMonthPickerTarget === 'from'
+            ? `Start (max ${maxDisplay})`
+            : `End (max ${maxDisplay})`;
+    }
+    if (currentBtn) {
+        currentBtn.textContent = (forecastConfig && forecastConfig.isActive) ? 'Max Forecast' : 'Current Month';
+    }
+
+    Array.from(gridEl.children).forEach((btn) => {
+        const monthKey = `${monthPickerDisplayYear}-${btn.dataset.monthIndex}`;
+        const isFuture = Boolean(maxMonth && monthKey > maxMonth);
+        const isSelected = monthKey === selectedMonth;
+        const isInRange = !isSelected && Boolean(range.fromMonth && range.toMonth && monthKey >= range.fromMonth && monthKey <= range.toMonth);
+
+        btn.dataset.monthKey = monthKey;
+        btn.disabled = isFuture;
+        btn.title = isFuture
+            ? 'Future months cannot be selected'
+            : formatMonthShortLabel(monthKey, { includeYear: true, quoteYear: false });
+        btn.classList.toggle('selected', isSelected);
+        btn.classList.toggle('in-range', isInRange);
+    });
+}
+
+function openAnalyticsMonthPicker(target) {
+    const popover = document.getElementById('analyticsMonthPickerPopover');
+    const fromBtn = document.getElementById('analyticsCustomFromBtn');
+    const toBtn = document.getElementById('analyticsCustomToBtn');
+    if (!popover) return;
+
+    if (activeMonthPickerTarget === target && popover.style.display === 'block') {
+        closeAnalyticsMonthPicker();
+        return;
+    }
+
+    activeMonthPickerTarget = target;
+    const range = getEffectiveAnalyticsRange();
+    const focusMonth = target === 'from' ? range.fromMonth : range.toMonth;
+    const maxMonth = getMaxSelectableAnalyticsMonth();
+    const maxYear = parseInt(maxMonth.slice(0, 4), 10) || new Date().getFullYear();
+    const focusYear = isValidMonthKey(focusMonth) ? parseInt(focusMonth.slice(0, 4), 10) : maxYear;
+    monthPickerDisplayYear = Math.min(focusYear, maxYear);
+
+    if (fromBtn) {
+        const isFrom = target === 'from';
+        fromBtn.classList.toggle('active', isFrom);
+        fromBtn.setAttribute('aria-expanded', isFrom ? 'true' : 'false');
+    }
+    if (toBtn) {
+        const isTo = target === 'to';
+        toBtn.classList.toggle('active', isTo);
+        toBtn.setAttribute('aria-expanded', isTo ? 'true' : 'false');
+    }
+
+    renderAnalyticsMonthPickerGrid();
+    popover.style.display = 'block';
+}
+
+function applyCustomAnalyticsMonth(edge, monthValue) {
+    if (!isValidMonthKey(monthValue)) return;
+    const maxMonth = getMaxSelectableAnalyticsMonth();
+    let clampedMonth = monthValue;
+    if (maxMonth && clampedMonth > maxMonth) {
+        clampedMonth = maxMonth;
+        showToast('Future months cannot be selected for analytics.', 'warning');
+    }
+
+    const currentRange = getEffectiveAnalyticsRange();
+    let fromVal = currentRange.fromMonth;
+    let toVal = currentRange.toMonth;
+
+    if (edge === 'from') {
+        fromVal = clampedMonth;
+        if (!isValidMonthKey(toVal) || fromVal > toVal) {
+            toVal = fromVal;
+        }
+    } else {
+        toVal = clampedMonth;
+        if (!isValidMonthKey(fromVal) || toVal < fromVal) {
+            fromVal = toVal;
+        }
+    }
+
+    analyticsRangeState.fromMonth = fromVal;
+    analyticsRangeState.toMonth = toVal;
+    syncAnalyticsRangeControlsUI();
+    saveAnalyticsRangeState();
+    if (analyticsRangeState.mode === 'custom') {
+        refreshAnalyticsForRangeChange();
+    }
+}
+
+function syncAnalyticsRangeControlsUI() {
+    const selectEl = document.getElementById('analyticsRangeSelect');
+    const customWrap = document.getElementById('analyticsCustomRangeInputs');
+    const fromLabelEl = document.getElementById('analyticsCustomFromLabel');
+    const toLabelEl = document.getElementById('analyticsCustomToLabel');
+
+    if (selectEl) {
+        selectEl.value = ANALYTICS_VALID_MODES.has(analyticsRangeState.mode) ? analyticsRangeState.mode : '6m';
+    }
+    const isCustom = analyticsRangeState.mode === 'custom';
+    if (customWrap) {
+        customWrap.style.display = isCustom ? 'flex' : 'none';
+    }
+    if (!isCustom) {
+        closeAnalyticsMonthPicker();
+        return;
+    }
+
+    const range = getEffectiveAnalyticsRange();
+    analyticsRangeState.fromMonth = range.fromMonth;
+    analyticsRangeState.toMonth = range.toMonth;
+    if (fromLabelEl) fromLabelEl.textContent = formatMonthShortLabel(range.fromMonth, { includeYear: true, quoteYear: false });
+    if (toLabelEl) toLabelEl.textContent = formatMonthShortLabel(range.toMonth, { includeYear: true, quoteYear: false });
+    if (activeMonthPickerTarget) {
+        renderAnalyticsMonthPickerGrid();
+    }
+}
+
+function refreshAnalyticsForRangeChange() {
+    if (chartRenderRAF) cancelAnimationFrame(chartRenderRAF);
+    if (isSectionEnabled('analytics') && hasVisibleWidgetsForSection('analytics')) {
+        chartRenderRAF = requestAnimationFrame(() => {
+            renderCharts();
+        });
+    }
+    if (isSectionEnabled('financialHealth')) {
+        try {
+            renderHealthScoreTrendChart();
+        } catch (err) {
+            log('error', 'Error rendering financial health score chart: ' + err.message);
+        }
+    }
+}
+
+function initAnalyticsRangeControls() {
+    loadAnalyticsRangeState();
+    syncAnalyticsRangeControlsUI();
+
+    const selectEl = document.getElementById('analyticsRangeSelect');
+    const fromBtn = document.getElementById('analyticsCustomFromBtn');
+    const toBtn = document.getElementById('analyticsCustomToBtn');
+    const prevYearBtn = document.getElementById('monthPickerPrevYear');
+    const nextYearBtn = document.getElementById('monthPickerNextYear');
+    const currentBtn = document.getElementById('monthPickerCurrentBtn');
+    const gridEl = document.getElementById('monthPickerGrid');
+    const customWrap = document.getElementById('analyticsCustomRangeInputs');
+
+    if (selectEl) {
+        selectEl.addEventListener('change', () => {
+            const nextMode = ANALYTICS_VALID_MODES.has(selectEl.value) ? selectEl.value : '6m';
+            analyticsRangeState.mode = nextMode;
+            if (nextMode === 'custom') {
+                const maxMonth = getMaxSelectableAnalyticsMonth();
+                const anchor = (isValidMonthKey(currentMonth) && currentMonth <= maxMonth) ? currentMonth : maxMonth;
+                if (!isValidMonthKey(analyticsRangeState.toMonth) || analyticsRangeState.toMonth > maxMonth) {
+                    analyticsRangeState.toMonth = anchor;
+                }
+                if (!isValidMonthKey(analyticsRangeState.fromMonth) || analyticsRangeState.fromMonth > maxMonth) {
+                    analyticsRangeState.fromMonth = shiftMonthKey(analyticsRangeState.toMonth, -5);
+                }
+            }
+            syncAnalyticsRangeControlsUI();
+            saveAnalyticsRangeState();
+            refreshAnalyticsForRangeChange();
+        });
+    }
+
+    if (fromBtn) {
+        fromBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAnalyticsMonthPicker('from');
+        });
+    }
+    if (toBtn) {
+        toBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAnalyticsMonthPicker('to');
+        });
+    }
+    if (prevYearBtn) {
+        prevYearBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            monthPickerDisplayYear -= 1;
+            renderAnalyticsMonthPickerGrid();
+        });
+    }
+    if (nextYearBtn) {
+        nextYearBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const maxYear = parseInt(getMaxSelectableAnalyticsMonth().slice(0, 4), 10) || new Date().getFullYear();
+            if (monthPickerDisplayYear < maxYear) {
+                monthPickerDisplayYear += 1;
+                renderAnalyticsMonthPickerGrid();
+            }
+        });
+    }
+    if (gridEl) {
+        gridEl.addEventListener('click', (e) => {
+            const cell = e.target.closest('.month-picker-cell');
+            if (!cell || cell.disabled) return;
+            const monthKey = cell.dataset.monthKey;
+            if (!isValidMonthKey(monthKey)) return;
+            e.stopPropagation();
+            applyCustomAnalyticsMonth(activeMonthPickerTarget || 'to', monthKey);
+            closeAnalyticsMonthPicker();
+        });
+    }
+    if (currentBtn) {
+        currentBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const maxMonth = getMaxSelectableAnalyticsMonth();
+            applyCustomAnalyticsMonth(activeMonthPickerTarget || 'to', maxMonth);
+            closeAnalyticsMonthPicker();
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!activeMonthPickerTarget) return;
+        if (customWrap && !customWrap.contains(e.target)) {
+            closeAnalyticsMonthPicker();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && activeMonthPickerTarget) {
+            closeAnalyticsMonthPicker();
+        }
+    });
+}
+
 function renderCharts() {
+    const range = getEffectiveAnalyticsRange();
     const currentSummary = computeFinancialSummary(financeData, currentMonth);
-    const snapshots = buildChartSnapshots();
+    const snapshots = buildChartSnapshots(range, currentSummary);
 
     renderSmartInsights(currentSummary, snapshots);
 
     if (isWidgetEnabled('analyticsNetWorthTrend')) {
-        renderNetWorthChart(currentSummary, snapshots);
+        renderNetWorthChart(currentSummary, snapshots, range);
     } else if (charts.netWorth) {
         charts.netWorth.destroy();
         delete charts.netWorth;
     }
 
     if (isWidgetEnabled('analyticsIncomeExpense')) {
-        renderIncomeExpenseChart(currentSummary, snapshots);
+        renderIncomeExpenseChart(currentSummary, snapshots, range);
     } else if (charts.incomeExpense) {
         charts.incomeExpense.destroy();
         delete charts.incomeExpense;
     }
 
     if (isWidgetEnabled('analyticsCategoryTrend')) {
-        renderCategoryTrendChart(currentSummary, snapshots);
+        renderCategoryTrendChart(currentSummary, snapshots, range);
     } else if (charts.categoryTrend) {
         charts.categoryTrend.destroy();
         delete charts.categoryTrend;
     }
 
     if (isWidgetEnabled('analyticsCibil')) {
-        renderCibilTrendChart(currentSummary, snapshots);
+        renderCibilTrendChart(currentSummary, snapshots, range);
     } else if (charts.cibilTrend) {
         charts.cibilTrend.destroy();
         delete charts.cibilTrend;
@@ -2299,7 +2673,10 @@ function renderCharts() {
     }
 }
 
-function buildChartSnapshots() {
+function buildChartSnapshots(rangeOrMonth = getEffectiveAnalyticsRange(), precomputedCurrentSummary = null) {
+    const range = (rangeOrMonth && typeof rangeOrMonth === 'object')
+        ? rangeOrMonth
+        : { mode: '6m', fromMonth: '', toMonth: rangeOrMonth || currentMonth, limit: 6 };
     const snapshots = {};
     const months = new Set(Object.keys(financeData.snapshots || {}));
 
@@ -2318,12 +2695,27 @@ function buildChartSnapshots() {
         });
     });
 
-    Array.from(months).sort().forEach(month => {
-        const summary = computeFinancialSummary(financeData, month);
-        
-        // Only include months with actual data in the snapshots
+    const candidateMonths = Array.from(months)
+        .filter((month) => {
+            if (!isValidMonthKey(month)) return false;
+            if (range.mode === 'custom') {
+                return (!range.fromMonth || month >= range.fromMonth)
+                    && (!range.toMonth || month <= range.toMonth);
+            }
+            return !range.toMonth || month <= range.toMonth;
+        })
+        .sort();
+
+    // Walk backwards when a window limit is set so older out-of-range months are skipped
+    const selectedEntries = [];
+    for (let i = candidateMonths.length - 1; i >= 0; i -= 1) {
+        const month = candidateMonths[i];
+        const summary = (month === currentMonth && precomputedCurrentSummary)
+            ? precomputedCurrentSummary
+            : computeFinancialSummary(financeData, month);
+
         if (!summary.isEmptyMonth) {
-            snapshots[month] = {
+            selectedEntries.push([month, {
                 totalExpenses: summary.expenditure,
                 totalAssets: summary.totalAssets,
                 totalLiabilities: summary.totalLiabilities,
@@ -2335,9 +2727,17 @@ function buildChartSnapshots() {
                 prevCCBills: summary.prevMonthCCOutstanding,
                 savingsRate: summary.savingsRate,
                 categoryBreakdown: summary.categoryBreakdown
-            };
+            }]);
+            if (range.limit && selectedEntries.length >= range.limit) {
+                break;
+            }
         }
-    });
+    }
+
+    for (let i = selectedEntries.length - 1; i >= 0; i -= 1) {
+        const [month, snapshotData] = selectedEntries[i];
+        snapshots[month] = snapshotData;
+    }
 
     return snapshots;
 }
@@ -2452,24 +2852,62 @@ window.filterCategoryTrendSeries = function(seriesKey) {
     toggleChartSeriesFilter('categoryTrend', 'categoryTrendFilterChips', seriesKey, charts.categoryTrend, 'analyticsCategoryTrend', { isolateLine: true });
 };
 
-function renderNetWorthChart(currentSummary, snapshots) {
+function getChartWindowMonths(snapshots, rangeOrLimit = getEffectiveAnalyticsRange(), extraMonths = []) {
+    const range = (rangeOrLimit && typeof rangeOrLimit === 'object')
+        ? rangeOrLimit
+        : { mode: '6m', fromMonth: '', toMonth: currentMonth, limit: Number(rangeOrLimit) || 6 };
+
+    const months = new Set(Object.keys(snapshots || {}).filter(isValidMonthKey));
+    if (Array.isArray(extraMonths)) {
+        extraMonths.forEach((m) => {
+            if (isValidMonthKey(m)) months.add(m);
+        });
+    }
+
+    if (range.mode === 'custom') {
+        if (isValidMonthKey(currentMonth)
+            && (!range.fromMonth || currentMonth >= range.fromMonth)
+            && (!range.toMonth || currentMonth <= range.toMonth)) {
+            months.add(currentMonth);
+        }
+        const filtered = Array.from(months)
+            .filter((m) => (!range.fromMonth || m >= range.fromMonth) && (!range.toMonth || m <= range.toMonth))
+            .sort();
+        if (filtered.length > 0) return filtered;
+        return getContinuousMonthsBetween(range.fromMonth, range.toMonth, 24);
+    }
+
+    if (isValidMonthKey(currentMonth)) months.add(currentMonth);
+    const sorted = Array.from(months)
+        .filter((m) => !range.toMonth || m <= range.toMonth)
+        .sort();
+    return range.limit ? sorted.slice(-range.limit) : sorted;
+}
+
+function formatChartMonthLabel(monthKey, windowMonths) {
+    const spansMultiYear = Array.isArray(windowMonths)
+        && windowMonths.length > 1
+        && String(windowMonths[0]).slice(0, 4) !== String(windowMonths[windowMonths.length - 1]).slice(0, 4);
+    const includeYear = (Array.isArray(windowMonths) && windowMonths.length > 6) || spansMultiYear;
+    return formatMonthShortLabel(monthKey, { includeYear, quoteYear: true });
+}
+
+function renderNetWorthChart(currentSummary, snapshots, range = getEffectiveAnalyticsRange()) {
     const ctx = document.getElementById('netWorthChart');
     if (!ctx) return;
 
     if (charts.netWorth) charts.netWorth.destroy();
 
-    const months = Object.keys(snapshots).sort();
-    const chartMonths = [...new Set([...months, currentMonth])].sort();
-    const last6 = chartMonths.slice(-6);
+    const windowMonths = getChartWindowMonths(snapshots, range);
 
-    const labels = last6.map(m => getMonthDisplay(m).replace(/ \d{4}/, ''));
-    const netWorthData = last6.map(m => m === currentMonth ? currentSummary.netWorth : snapshots[m]?.netWorth || 0);
-    const assetsData = last6.map(m => m === currentMonth ? currentSummary.totalAssets : snapshots[m]?.totalAssets || 0);
-    const epfoData = last6.map(m => m === currentMonth
+    const labels = windowMonths.map(m => formatChartMonthLabel(m, windowMonths));
+    const netWorthData = windowMonths.map(m => m === currentMonth ? currentSummary.netWorth : snapshots[m]?.netWorth || 0);
+    const assetsData = windowMonths.map(m => m === currentMonth ? currentSummary.totalAssets : snapshots[m]?.totalAssets || 0);
+    const epfoData = windowMonths.map(m => m === currentMonth
         ? (currentSummary.epfoValue || 0)
         : (snapshots[m]?.epfoValue ?? (parseFloat(financeData.epfo?.[m]?.value) || 0)));
-    const liabilitiesData = last6.map(m => m === currentMonth ? currentSummary.totalLiabilities : snapshots[m]?.totalLiabilities || 0);
-    const expenditureData = last6.map(m => m === currentMonth ? currentSummary.expenditure : snapshots[m]?.totalExpenses || 0);
+    const liabilitiesData = windowMonths.map(m => m === currentMonth ? currentSummary.totalLiabilities : snapshots[m]?.totalLiabilities || 0);
+    const expenditureData = windowMonths.map(m => m === currentMonth ? currentSummary.expenditure : snapshots[m]?.totalExpenses || 0);
 
     const textColor = getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#e9ecef';
     const gridColor = getComputedStyle(document.body).getPropertyValue('--border-color').trim() || '#1f2229';
@@ -2608,20 +3046,18 @@ function renderNetWorthChart(currentSummary, snapshots) {
     });
 }
 
-function renderIncomeExpenseChart(currentSummary, snapshots) {
+function renderIncomeExpenseChart(currentSummary, snapshots, range = getEffectiveAnalyticsRange()) {
     const ctx = document.getElementById('incomeExpenseChart');
     if (!ctx) return;
 
     if (charts.incomeExpense) charts.incomeExpense.destroy();
 
-    const months = Object.keys(snapshots).sort();
-    const chartMonths = [...new Set([...months, currentMonth])].sort();
-    const last6 = chartMonths.slice(-6);
+    const windowMonths = getChartWindowMonths(snapshots, range);
 
-    const labels = last6.map(m => getMonthDisplay(m).replace(/ \d{4}/, ''));
-    const incomeArr = last6.map(m => m === currentMonth ? currentSummary.monthIncome.totalIncome : snapshots[m]?.income || 0);
-    const expenseArr = last6.map(m => m === currentMonth ? currentSummary.expenditure : snapshots[m]?.totalExpenses || 0);
-    const investedArr = last6.map(m => m === currentMonth ? currentSummary.investedThisMonth : snapshots[m]?.invested || 0);
+    const labels = windowMonths.map(m => formatChartMonthLabel(m, windowMonths));
+    const incomeArr = windowMonths.map(m => m === currentMonth ? currentSummary.monthIncome.totalIncome : snapshots[m]?.income || 0);
+    const expenseArr = windowMonths.map(m => m === currentMonth ? currentSummary.expenditure : snapshots[m]?.totalExpenses || 0);
+    const investedArr = windowMonths.map(m => m === currentMonth ? currentSummary.investedThisMonth : snapshots[m]?.invested || 0);
 
     const textColor = getComputedStyle(document.body).getPropertyValue('--text-primary').trim() || '#e9ecef';
     const gridColor = getComputedStyle(document.body).getPropertyValue('--border-color').trim() || '#1f2229';
@@ -2706,16 +3142,14 @@ function renderIncomeExpenseChart(currentSummary, snapshots) {
     });
 }
 
-function renderCategoryTrendChart(currentSummary, snapshots) {
+function renderCategoryTrendChart(currentSummary, snapshots, range = getEffectiveAnalyticsRange()) {
     const ctx = document.getElementById('categoryTrendChart');
     if (!ctx) return;
 
     if (charts.categoryTrend) charts.categoryTrend.destroy();
 
-    const months = Object.keys(snapshots).sort();
-    const chartMonths = [...new Set([...months, currentMonth])].sort();
-    const last6 = chartMonths.slice(-6);
-    const labels = last6.map(m => getMonthDisplay(m).replace(/ \d{4}/, ''));
+    const windowMonths = getChartWindowMonths(snapshots, range);
+    const labels = windowMonths.map(m => formatChartMonthLabel(m, windowMonths));
 
     const categories = financeData.categories;
     const categoryMap = new Map();
@@ -2740,7 +3174,7 @@ function renderCategoryTrendChart(currentSummary, snapshots) {
     const datasets = [];
     const chipItems = [];
     categoryMap.forEach((category, key) => {
-        const data = last6.map(month => category.totals.get(month) || 0);
+        const data = windowMonths.map(month => category.totals.get(month) || 0);
         const firstPositiveIndex = data.findIndex(value => value > 0);
         if (firstPositiveIndex > 0) {
             for (let i = 0; i < firstPositiveIndex; i += 1) {
@@ -2819,20 +3253,18 @@ function renderCategoryTrendChart(currentSummary, snapshots) {
     });
 }
 
-function renderCibilTrendChart(currentSummary, snapshots) {
+function renderCibilTrendChart(currentSummary, snapshots, range = getEffectiveAnalyticsRange()) {
     const ctx = document.getElementById('cibilTrendChart');
     if (!ctx) return;
 
     if (charts.cibilTrend) charts.cibilTrend.destroy();
 
-    const months = Object.keys(snapshots).sort();
-    const chartMonths = [...new Set([...months, currentMonth])].sort();
-    const last6 = chartMonths.slice(-6);
-    const labels = last6.map(m => getMonthDisplay(m).replace(/ \d{4}/, ''));
+    const windowMonths = getChartWindowMonths(snapshots, range, Object.keys(financeData.cibil || {}));
+    const labels = windowMonths.map(m => formatChartMonthLabel(m, windowMonths));
 
     // Pull CIBIL scores from financeData.cibil
     const cibilData = financeData.cibil || {};
-    const data = last6.map(month => {
+    const data = windowMonths.map(month => {
         const entry = cibilData[month];
         return entry ? entry.value : null;
     });
@@ -2911,6 +3343,7 @@ function renderAll() {
 
     try {
         applySectionPreferences();
+        syncAnalyticsRangeControlsUI();
         renderIncome();
         const shouldRenderSummary = isSectionEnabled('financialSummary') && hasVisibleWidgetsForSection('financialSummary');
         const shouldRenderNetWorth = isSectionEnabled('netWorth') && hasVisibleWidgetsForSection('netWorth');
@@ -5406,7 +5839,9 @@ function renderSmartInsights(currentSummary, snapshots) {
     const liquidBankBalance = currentSummary.totalBankBalance || 0;
     let avgExp = expenditure;
     if (snapshots && Object.keys(snapshots).length > 0) {
-        const expList = Object.values(snapshots).map(s => s.expenditure || 0).filter(e => e > 0);
+        const expList = Object.values(snapshots)
+            .map(s => s.totalExpenses ?? s.expenditure ?? 0)
+            .filter(e => e > 0);
         if (expList.length > 0) {
             avgExp = expList.reduce((a, b) => a + b, 0) / expList.length;
         }
@@ -5506,6 +5941,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initMonthNavigator();
     initIncomeSection();
     setupSelectors();
+    initAnalyticsRangeControls();
     initSectionPreferences();
     initializeAmountMasking();
     applySectionPreferences();

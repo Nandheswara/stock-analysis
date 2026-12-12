@@ -12,6 +12,11 @@
  */
 
 import { computeFinancialSummary } from './firebase-finance-service.js';
+import {
+    isValidMonthKey,
+    getContinuousMonthsBetween,
+    formatMonthShortLabel
+} from './utils.js';
 
 let bridge = {
     getFinanceData: () => ({}),
@@ -40,6 +45,61 @@ export function getHistoricalMonthsList(count = 12, refMonth = null) {
         months.unshift(curr);
     }
     return months;
+}
+
+function getEarliestRecordedMonth(data, maxMonth) {
+    if (!data || typeof data !== 'object') return maxMonth;
+    const isIncludedMonth = (m) => isValidMonthKey(m) && (!maxMonth || m <= maxMonth);
+    const months = [];
+    const collectKeys = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        Object.keys(obj).forEach((k) => {
+            if (isIncludedMonth(k)) months.push(k);
+        });
+    };
+
+    collectKeys(data.snapshots);
+    collectKeys(data.income);
+    collectKeys(data.taxes);
+    collectKeys(data.epfo);
+    collectKeys(data.cibil);
+    Object.values(data.banks || {}).forEach((b) => collectKeys(b?.balances));
+    Object.values(data.creditCards || {}).forEach((c) => collectKeys(c?.balances));
+    Object.values(data.categories || {}).forEach((cat) => {
+        Object.values(cat?.items || {}).forEach((item) => {
+            if (isIncludedMonth(item?.month)) months.push(item.month);
+        });
+    });
+
+    if (months.length === 0) return maxMonth;
+    months.sort();
+    return months[0];
+}
+
+function getHealthScoreTrendMonths(data) {
+    const activeMonth = bridge.getCurrentMonth();
+    const range = typeof bridge.getAnalyticsRange === 'function' ? bridge.getAnalyticsRange() : null;
+    if (range?.mode === 'custom' && range.fromMonth && range.toMonth) {
+        const customMonths = getContinuousMonthsBetween(range.fromMonth, range.toMonth);
+        return customMonths.length > 0 ? customMonths : [activeMonth];
+    }
+    if (range?.mode === 'all') {
+        const earliest = getEarliestRecordedMonth(data, activeMonth);
+        const allMonths = getContinuousMonthsBetween(earliest, activeMonth);
+        return allMonths.length > 0 ? allMonths : [activeMonth];
+    }
+    if (range?.mode === '1y') {
+        return getHistoricalMonthsList(12);
+    }
+    return getHistoricalMonthsList(6);
+}
+
+function formatHealthMonthLabel(monthKey, months) {
+    const spansMultiYear = months.length > 1 && String(months[0]).slice(0, 4) !== String(months[months.length - 1]).slice(0, 4);
+    if (months.length > 6 || spansMultiYear) {
+        return formatMonthShortLabel(monthKey, { includeYear: true, quoteYear: true });
+    }
+    return bridge.getMonthDisplay(monthKey);
 }
 
 export function getCibilScoreForMonth(data, monthKey) {
@@ -307,9 +367,9 @@ export function renderHealthScoreTrendChart() {
     }
 
     const data = bridge.getFinanceData();
-    const months = getHistoricalMonthsList(6);
+    const months = getHealthScoreTrendMonths(data);
     const scoreDataList = months.map(m => calculateFinancialHealthScore(data, m).totalScore);
-    const monthLabels = months.map(m => bridge.getMonthDisplay(m));
+    const monthLabels = months.map(m => formatHealthMonthLabel(m, months));
 
     const isDark = document.body.classList.contains('dark-theme');
     const textColor = isDark ? '#94a3b8' : '#64748b';

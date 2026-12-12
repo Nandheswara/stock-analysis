@@ -24,7 +24,7 @@ import {
     callNvidiaChat 
 } from './services/nvidia-ai-service.js';
 
-import { formatCurrency, escapeHtml } from './utils.js';
+import { formatCurrency, escapeHtml, isValidMonthKey, formatMonthShortLabel } from './utils.js';
 
 // Bridge to main finance tracker
 let bridge = {
@@ -930,6 +930,10 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
     destroyMonthlyCashbackChart(canvasId);
 
     const data = customFinanceData || bridge.getFinanceData() || {};
+    const activeMonth = typeof bridge.getCurrentMonth === 'function' ? bridge.getCurrentMonth() : '';
+    const analyticsRange = (canvasId === 'monthlyCashbackChart' && typeof bridge.getAnalyticsRange === 'function')
+        ? bridge.getAnalyticsRange()
+        : null;
     const cardsObj = data.creditCards || {};
     const cardEntries = Object.entries(cardsObj).filter(([, c]) => (
         c && typeof c === 'object' && (c.type || 'credit-card') === 'credit-card'
@@ -940,26 +944,45 @@ export function renderMonthlyCashbackChart(canvasId = 'aiMonthlyCashbackChart', 
         return;
     }
 
-    // Collect all historical months across all cards
+    const isMonthIncluded = (m) => {
+        if (!isValidMonthKey(m)) return false;
+        if (analyticsRange?.mode === 'custom') {
+            return (!analyticsRange.fromMonth || m >= analyticsRange.fromMonth)
+                && (!analyticsRange.toMonth || m <= analyticsRange.toMonth);
+        }
+        return !activeMonth || m <= activeMonth;
+    };
+
+    // Collect all historical months across all cards within the active range
     const monthsSet = new Set();
     cardEntries.forEach(([, c]) => {
-        Object.keys(c.balances || {}).forEach(m => monthsSet.add(m));
+        Object.keys(c.balances || {}).forEach((m) => {
+            if (isMonthIncluded(m)) monthsSet.add(m);
+        });
+        Object.keys(c.cashbacks || {}).forEach((m) => {
+            if (isMonthIncluded(m)) monthsSet.add(m);
+        });
     });
     const sortedMonths = Array.from(monthsSet).sort();
     if (sortedMonths.length === 0) {
         if (chipContainer) chipContainer.textContent = '';
+        const badge = document.getElementById('aiTotalCashbackBadge');
+        if (badge && canvasId === 'aiMonthlyCashbackChart') {
+            badge.textContent = '₹0 Total Earned';
+        }
         return;
     }
 
-    // Use up to the last 10 recorded months
-    const targetMonths = sortedMonths.slice(-10);
+    let targetMonths = sortedMonths;
+    if (analyticsRange) {
+        if (analyticsRange.mode === '6m') targetMonths = sortedMonths.slice(-6);
+        else if (analyticsRange.mode === '1y') targetMonths = sortedMonths.slice(-12);
+        // 'all' and 'custom' use all months within sortedMonths
+    } else {
+        targetMonths = sortedMonths.slice(-10);
+    }
 
-    const monthLabels = targetMonths.map(m => {
-        const parts = String(m).split('-');
-        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        const mIdx = parseInt(parts[1], 10) - 1;
-        return monthNames[mIdx] && parts[0] ? `${monthNames[mIdx]} '${parts[0].slice(2)}` : String(m);
-    });
+    const monthLabels = targetMonths.map(m => formatMonthShortLabel(m, { includeYear: true, quoteYear: true }));
 
     // Card colors
     const CARD_COLORS = {
