@@ -567,10 +567,52 @@
                 </div>
             </div>
             <div class="finance-section" id="analyticsSection" data-section-preference="analytics">
-                <div class="finance-section-header">
+                <div class="finance-section-header analytics-section-header">
                     <h2 class="finance-section-title">
                         <i class="bi bi-bar-chart-line" style="color:var(--accent-primary);"></i> Analytics
                     </h2>
+                    <div class="finance-section-actions analytics-range-controls">
+                        <div class="analytics-range-select-wrap">
+                            <i class="bi bi-calendar-range" aria-hidden="true"></i>
+                            <select id="analyticsRangeSelect" class="analytics-range-select" aria-label="Select analytics time range">
+                                <option value="6m">Last 6 Months</option>
+                                <option value="1y">Last 1 Year</option>
+                                <option value="all">All Time</option>
+                                <option value="custom">Custom Range</option>
+                            </select>
+                        </div>
+                        <div class="analytics-custom-range-inputs" id="analyticsCustomRangeInputs" style="display: none;">
+                            <div class="analytics-month-picker-wrap">
+                                <button type="button" id="analyticsCustomFromBtn" class="analytics-month-trigger" aria-haspopup="dialog" aria-expanded="false" aria-label="Select analytics start month">
+                                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                                    <span id="analyticsCustomFromLabel">---</span>
+                                </button>
+                            </div>
+                            <span class="analytics-range-sep">to</span>
+                            <div class="analytics-month-picker-wrap">
+                                <button type="button" id="analyticsCustomToBtn" class="analytics-month-trigger" aria-haspopup="dialog" aria-expanded="false" aria-label="Select analytics end month">
+                                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                                    <span id="analyticsCustomToLabel">---</span>
+                                </button>
+                            </div>
+                            <div class="analytics-month-picker-popover" id="analyticsMonthPickerPopover" role="dialog" aria-label="Select month and year" style="display: none;">
+                                <div class="month-picker-header">
+                                    <button type="button" class="month-picker-nav-btn" id="monthPickerPrevYear" aria-label="Previous year">
+                                        <i class="bi bi-chevron-left"></i>
+                                    </button>
+                                    <span class="month-picker-year" id="monthPickerYearLabel">2026</span>
+                                    <button type="button" class="month-picker-nav-btn" id="monthPickerNextYear" aria-label="Next year">
+                                        <i class="bi bi-chevron-right"></i>
+                                    </button>
+                                </div>
+                                <div class="month-picker-grid" id="monthPickerGrid"></div>
+                                <div class="month-picker-footer">
+                                    <span class="month-picker-hint" id="monthPickerHint"></span>
+                                    <button type="button" class="month-picker-current-btn" id="monthPickerCurrentBtn">Current Month</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Smart Financial Insights Banner Card -->

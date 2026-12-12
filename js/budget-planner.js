@@ -22,7 +22,8 @@ import {
     saveAnnualGoal,
     deleteAnnualGoal,
     listenToAnnualData,
-    listenToMonthlySnapshots
+    listenToFinanceData,
+    computeFinancialSummary
 } from './firebase-finance-service.js';
 
 import { escapeHtml } from './utils.js';
@@ -35,10 +36,10 @@ let currentYear = new Date().getFullYear().toString();
 let annualBudgetData = null;
 let annualEventsData = {};
 let annualGoalsData = {};
-let monthlySnapshotsData = {};
+let financeData = {};
 
 let unsubscribeAnnual = null;
-let unsubscribeSnapshots = null;
+let unsubscribeFinance = null;
 
 let eventBreakdownChart = null;
 let goalsBreakdownChart = null;
@@ -94,7 +95,8 @@ function initAuthUI() {
             
             // Start listeners
             isInitialLoad = true;
-            setupSync();
+            setupFinanceSync();
+            setupAnnualSync();
         } else {
             if (authStateUnauth) authStateUnauth.style.display = 'block';
             if (authStateAuth) authStateAuth.style.display = 'none';
@@ -196,20 +198,29 @@ function showAuthModal(view = 'login') {
     }
 }
 
-function setupSync() {
-    cleanupSync();
+function setupFinanceSync() {
+    if (unsubscribeFinance) {
+        unsubscribeFinance();
+        unsubscribeFinance = null;
+    }
 
-    // Listen to annual goals, events, and milestones
+    unsubscribeFinance = listenToFinanceData((data) => {
+        financeData = data || {};
+        updateAndRender();
+    });
+}
+
+function setupAnnualSync() {
+    if (unsubscribeAnnual) {
+        unsubscribeAnnual();
+        unsubscribeAnnual = null;
+    }
+
+    // Listen to annual goals, events, and milestones for the selected year
     unsubscribeAnnual = listenToAnnualData(currentYear, ({ budget, events, goals }) => {
         annualBudgetData = budget;
         annualEventsData = events || {};
         annualGoalsData = goals || {};
-        updateAndRender();
-    });
-
-    // Listen to monthly snapshots
-    unsubscribeSnapshots = listenToMonthlySnapshots((snapshots) => {
-        monthlySnapshotsData = snapshots || {};
         updateAndRender();
     });
 }
@@ -219,9 +230,9 @@ function cleanupSync() {
         unsubscribeAnnual();
         unsubscribeAnnual = null;
     }
-    if (unsubscribeSnapshots) {
-        unsubscribeSnapshots();
-        unsubscribeSnapshots = null;
+    if (unsubscribeFinance) {
+        unsubscribeFinance();
+        unsubscribeFinance = null;
     }
 }
 
@@ -240,7 +251,7 @@ function initYearNavigator() {
         prevYearBtn.addEventListener('click', () => {
             currentYear = (parseInt(currentYear) - 1).toString();
             if (yearDisplay) yearDisplay.textContent = currentYear;
-            setupSync();
+            setupAnnualSync();
         });
     }
 
@@ -248,7 +259,7 @@ function initYearNavigator() {
         nextYearBtn.addEventListener('click', () => {
             currentYear = (parseInt(currentYear) + 1).toString();
             if (yearDisplay) yearDisplay.textContent = currentYear;
-            setupSync();
+            setupAnnualSync();
         });
     }
 }
@@ -276,24 +287,68 @@ function formatCurrency(amount) {
     return '₹' + Math.abs(amount).toLocaleString('en-IN', { maximumFractionDigits: 0 });
 }
 
+/**
+ * Collect sorted YYYY-MM keys in the target year that have actual user entries.
+ * Excludes monthlySnapshots so stale or forecast-generated snapshots are never counted.
+ */
+function getYearMonthsWithEntries(data, year) {
+    const months = new Set();
+    const yearPrefix = `${year}-`;
+    if (!data) return [];
+
+    const addIfYear = (monthKey) => {
+        if (typeof monthKey === 'string' && monthKey.startsWith(yearPrefix)) {
+            months.add(monthKey);
+        }
+    };
+
+    Object.keys(data.income || {}).forEach(addIfYear);
+    Object.keys(data.taxes || {}).forEach(addIfYear);
+    Object.keys(data.epfo || {}).forEach(addIfYear);
+
+    Object.values(data.banks || {}).forEach((bank) => {
+        Object.keys(bank?.balances || {}).forEach(addIfYear);
+    });
+
+    ['creditCards', 'loans', 'expenses', 'insurance'].forEach((section) => {
+        Object.values(data[section] || {}).forEach((card) => {
+            Object.keys(card?.balances || {}).forEach(addIfYear);
+            if (section === 'insurance') {
+                Object.keys(card?.insuranceByMonth || {}).forEach(addIfYear);
+                if (card?.createdMonth) addIfYear(card.createdMonth);
+            }
+        });
+    });
+
+    Object.values(data.categories || {}).forEach((category) => {
+        Object.values(category?.items || {}).forEach((item) => {
+            if (item?.month) addIfYear(item.month);
+        });
+    });
+
+    return Array.from(months).sort();
+}
+
 function renderKPIs() {
     const incomeGoal = annualBudgetData?.incomeGoal || 0;
     const savingsRate = annualBudgetData?.savingsGoalRate || 0;
+    const yearPrefix = `${currentYear}-`;
     
-    // 1. Annual Income Target
+    // 1. Annual Income Target (computed directly from actual finance income entries)
     const incomeMode = annualBudgetData?.incomeMode || 'fetch';
     let totalIncomeYear = 0;
     
     if (incomeMode === 'manual') {
         totalIncomeYear = parseFloat(annualBudgetData?.manualIncomeValue || 0);
-    } else {
-        if (monthlySnapshotsData) {
-            Object.entries(monthlySnapshotsData).forEach(([monthKey, snap]) => {
-                if (monthKey.startsWith(currentYear)) {
-                    totalIncomeYear += parseFloat(snap.income || 0);
-                }
-            });
-        }
+    } else if (financeData?.income) {
+        Object.entries(financeData.income).forEach(([monthKey, inc]) => {
+            if (monthKey.startsWith(yearPrefix) && inc) {
+                const monthTotal = inc.totalIncome !== undefined
+                    ? parseFloat(inc.totalIncome || 0)
+                    : (parseFloat(inc.salary || 0) + parseFloat(inc.otherIncome || 0));
+                totalIncomeYear += Number.isFinite(monthTotal) ? monthTotal : 0;
+            }
+        });
     }
     const completionPercent = incomeGoal > 0 ? Math.round((totalIncomeYear / incomeGoal) * 100) : 0;
     document.getElementById('annualIncomeGoalValue').textContent = formatCurrency(incomeGoal);
@@ -330,7 +385,7 @@ function renderKPIs() {
     document.getElementById('eventFundingNeededValue').textContent = formatCurrency(totalEventCost);
     document.getElementById('eventSummaryText').textContent = `${scheduledEventsCount} Scheduled Event${scheduledEventsCount === 1 ? '' : 's'}`;
 
-    // 5. Yearly Expenses So Far
+    // 5. Yearly Expenses So Far (computed from actual finance entries, ignoring empty/forecast months)
     const expenseMode = annualBudgetData?.expenseMode || 'fetch';
     let totalExpensesYear = 0;
     let monthsWithLogsCount = 0;
@@ -338,16 +393,17 @@ function renderKPIs() {
     if (expenseMode === 'manual') {
         totalExpensesYear = parseFloat(annualBudgetData?.manualExpenseValue || 0);
     } else {
-        if (monthlySnapshotsData) {
-            Object.entries(monthlySnapshotsData).forEach(([monthKey, snap]) => {
-                if (monthKey.startsWith(currentYear)) {
-                    totalExpensesYear += parseFloat(snap.totalExpenses || 0);
-                    if (parseFloat(snap.totalExpenses || 0) > 0) {
-                        monthsWithLogsCount++;
-                    }
+        const yearMonths = getYearMonthsWithEntries(financeData, currentYear);
+        yearMonths.forEach((monthKey) => {
+            const summary = computeFinancialSummary(financeData, monthKey);
+            if (!summary.isEmptyMonth) {
+                const monthExp = parseFloat(summary.expenditure || 0);
+                totalExpensesYear += Number.isFinite(monthExp) ? monthExp : 0;
+                if (monthExp > 0) {
+                    monthsWithLogsCount++;
                 }
-            });
-        }
+            }
+        });
     }
     
     const expensesValEl = document.getElementById('yearlyExpensesValue');

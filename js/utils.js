@@ -1108,6 +1108,77 @@ export function generateId(prefix = '') {
 }
 
 /**
+ * Short month names ordered Jan..Dec
+ */
+export const SHORT_MONTH_NAMES = Object.freeze([
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+]);
+
+/**
+ * Validate YYYY-MM month key format
+ * @param {*} monthKey - Candidate month string
+ * @returns {boolean} True when valid YYYY-MM
+ */
+export function isValidMonthKey(monthKey) {
+    return typeof monthKey === 'string' && /^\d{4}-\d{2}$/.test(monthKey);
+}
+
+/**
+ * Shift a YYYY-MM month key by deltaMonths
+ * @param {string} monthKey - Base YYYY-MM key
+ * @param {number} deltaMonths - Month offset (positive or negative)
+ * @returns {string} Shifted YYYY-MM key or ''
+ */
+export function shiftMonthKey(monthKey, deltaMonths) {
+    if (!isValidMonthKey(monthKey)) return '';
+    const [year, month] = monthKey.split('-').map(Number);
+    const d = new Date(year, month - 1 + deltaMonths, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Build continuous YYYY-MM keys between fromMonth and toMonth (inclusive)
+ * @param {string} fromMonth - Start YYYY-MM
+ * @param {string} toMonth - End YYYY-MM
+ * @param {number} maxMonths - Maximum months to return from end
+ * @returns {string[]} Sorted month keys
+ */
+export function getContinuousMonthsBetween(fromMonth, toMonth, maxMonths = 36) {
+    if (!isValidMonthKey(fromMonth) || !isValidMonthKey(toMonth) || fromMonth > toMonth) return [];
+    const [startY, startM] = fromMonth.split('-').map(Number);
+    const [endY, endM] = toMonth.split('-').map(Number);
+    const startTotal = startY * 12 + (startM - 1);
+    const endTotal = endY * 12 + (endM - 1);
+    const clampedStart = Math.max(startTotal, endTotal - maxMonths + 1);
+    const months = [];
+    for (let idx = clampedStart; idx <= endTotal; idx += 1) {
+        const y = Math.floor(idx / 12);
+        const m = (idx % 12) + 1;
+        months.push(`${y}-${String(m).padStart(2, '0')}`);
+    }
+    return months;
+}
+
+/**
+ * Format YYYY-MM as short label (e.g. "Jan", "Jan 2026", or "Jan '26")
+ * @param {string} monthKey - Month key
+ * @param {Object} [options] - Formatting options
+ * @param {boolean} [options.includeYear=false] - Include year suffix
+ * @param {boolean} [options.quoteYear=true] - Use 'YY format when includeYear is true
+ * @returns {string} Formatted month label
+ */
+export function formatMonthShortLabel(monthKey, { includeYear = false, quoteYear = true } = {}) {
+    if (!isValidMonthKey(monthKey)) return String(monthKey || '---');
+    const [year, mon] = monthKey.split('-');
+    const mIdx = parseInt(mon, 10) - 1;
+    const shortName = SHORT_MONTH_NAMES[mIdx];
+    if (!shortName) return monthKey;
+    if (!includeYear) return shortName;
+    return quoteYear ? `${shortName} '${year.slice(2)}` : `${shortName} ${year}`;
+}
+
+/**
  * Check if value is empty (null, undefined, '', [], {})
  * @param {*} value - Value to check
  * @returns {boolean} True if empty
