@@ -509,7 +509,10 @@ export async function saveIncome(month, incomeData) {
             totalIncome: salary + otherIncome,
             updatedAt: Date.now()
         };
-        await set(incomeRef, data);
+        if (incomeData.importedFingerprints && typeof incomeData.importedFingerprints === 'object') {
+            data.importedFingerprints = incomeData.importedFingerprints;
+        }
+        await update(incomeRef, data);
         return { success: true };
     } catch (error) {
         return { success: false, error: error.message };

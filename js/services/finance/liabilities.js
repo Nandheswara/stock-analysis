@@ -44,6 +44,9 @@ export async function addCreditCard(cardData, month) {
             paymentStatusByMonth: {},
             outstandingBalance: parsedBalance
         };
+        if (cardData.importFingerprint) {
+            baseData.importFingerprint = String(cardData.importFingerprint);
+        }
 
         const isInsurance = type === 'insurance';
 

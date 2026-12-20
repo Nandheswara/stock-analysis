@@ -125,6 +125,12 @@ import {
     renderLiabilityStatusDropdown
 } from './finance-quick-actions.js';
 
+import {
+    registerStatementImporterBridge,
+    initStatementImporterEvents,
+    openStatementImportModal
+} from './statement-importer.js';
+
 window.openForecastModal = openForecastModal;
 window.closeForecastModal = closeForecastModal;
 window.openForecastExportModal = openForecastExportModal;
@@ -187,6 +193,25 @@ registerQuickActionsBridge({
         } catch (_) {}
     }
 });
+
+registerStatementImporterBridge({
+    getFinanceData: () => financeData,
+    getCurrentMonth: () => currentMonth,
+    formatCurrency,
+    openModal: (id) => openModal(id),
+    closeModal: (id) => closeModal(id),
+    showToast: (msg, type) => showToast(msg, type),
+    ensureSheetJS: () => ensureSheetJS(),
+    addCreditCard,
+    updateCreditCard,
+    updateBank,
+    addCategory,
+    addCategoryItem,
+    saveIncome,
+    refreshUI: () => renderAll()
+});
+
+window.openStatementImportModal = openStatementImportModal;
 
 window.openCardOptimizerModal = (q) => openCreditCardAIModal(q, 'spendAdvisor');
 window.closeCardOptimizerModal = closeCreditCardAIModal;
@@ -2087,9 +2112,13 @@ function renderExpenses() {
         return hasBalanceForMonth && !isDeleted;
     });
 
+    // Keep distinct expense records visible even when they share a name; only dedupe identical statement imports
     const dedupedVisibleCards = collapseMonthDuplicates(
         visibleCards,
-        (card) => `${normalizeIdentityPart(card.name)}|general-expense`,
+        (card) => {
+            const fingerprint = normalizeIdentityPart(card.importFingerprint);
+            return fingerprint ? `import:${fingerprint}` : '';
+        },
         (card) => getMonthAmount(card, currentMonth, 'outstandingBalance')
     );
 
@@ -2136,8 +2165,11 @@ function renderExpenses() {
 }
 
 function getInsuranceTypeLabel(type) {
-    if (type === 'health') return 'Health';
-    if (type === 'corporate') return 'Corporate';
+    const normalized = String(type || '').trim().toLowerCase();
+    if (normalized === 'health') return 'Health';
+    if (normalized === 'corporate') return 'Corporate';
+    if (normalized === 'bike') return 'Bike';
+    if (normalized === 'car') return 'Car';
     return 'Term';
 }
 
@@ -4080,6 +4112,32 @@ window.submitAddCreditCard = async function() {
                     if (!card.paymentStatusByMonth) card.paymentStatusByMonth = {};
                     card.paymentStatusByMonth[currentMonth] = data.isPaid;
                 }
+                if (data.type === 'insurance') {
+                    card.name = data.name;
+                    card.issuer = data.issuer;
+                    card.notes = data.notes;
+                    if (currentMonth) {
+                        if (!card.insuranceByMonth) card.insuranceByMonth = {};
+                        card.insuranceByMonth[currentMonth] = {
+                            ...(card.insuranceByMonth[currentMonth] || {}),
+                            insuranceCategory: data.insuranceCategory,
+                            policyNumber: data.policyNumber,
+                            insuranceStartDate: data.insuranceStartDate,
+                            insuranceValidUpto: data.insuranceValidUpto,
+                            coverageAmount: data.coverageAmount,
+                            insuranceStatus: data.insuranceStatus,
+                            notes: data.notes,
+                            issuer: data.issuer
+                        };
+                    } else {
+                        card.insuranceCategory = data.insuranceCategory;
+                        card.policyNumber = data.policyNumber;
+                        card.insuranceStartDate = data.insuranceStartDate;
+                        card.insuranceValidUpto = data.insuranceValidUpto;
+                        card.coverageAmount = data.coverageAmount;
+                        card.insuranceStatus = data.insuranceStatus;
+                    }
+                }
             }
             if (data.type === 'credit-card' || !data.type) {
                 renderCreditCards();
@@ -5947,6 +6005,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applySectionPreferences();
     setupAuth();
     initForecastModalInputs();
+    initStatementImporterEvents();
 
     // Accordion togglers for mobile viewports (tables and category cards)
     document.addEventListener('click', (e) => {
