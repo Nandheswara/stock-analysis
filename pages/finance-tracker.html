@@ -50,6 +50,7 @@
     <link rel="stylesheet" href="../css/credit-card-optimizer.css">
     <link rel="stylesheet" href="../css/credit-card-ai-advisor.css">
     <link rel="stylesheet" href="../css/finance-quick-actions.css">
+    <link rel="stylesheet" href="../css/statement-importer.css">
 
     <link rel="stylesheet" href="../css/firebase-auth.css">
     <link rel="stylesheet" href="../css/tour-guide.css">
@@ -510,6 +511,9 @@
                         <i class="bi bi-wallet2" style="color:var(--accent-primary);"></i> Expenses
                     </h2>
                     <div class="finance-section-actions">
+                        <button class="btn-finance btn-finance-import" onclick="openStatementImportModal()" title="Import PDF, CSV, or Excel bank/card statement">
+                            <i class="bi bi-file-earmark-arrow-up"></i> Import Statement
+                        </button>
                         <button class="btn-finance btn-finance-primary" onclick="openAddExpenseModal()">
                             <i class="bi bi-plus-lg"></i> Add Expense
                         </button>
@@ -825,6 +829,9 @@
                             </div>
                             <button class="btn-finance btn-finance-primary" onclick="exportFinanceDataFromSettings()" type="button">
                                 <i class="bi bi-download"></i> Download Data
+                            </button>
+                            <button class="btn-finance btn-finance-import mt-2" onclick="closeSectionSettingsModal(); openStatementImportModal();" type="button">
+                                <i class="bi bi-file-earmark-arrow-up"></i> Import Bank / Card Statement
                             </button>
                         </div>
 
@@ -1670,6 +1677,8 @@
                             <option value="term">Term Insurance</option>
                             <option value="health">Health Insurance</option>
                             <option value="corporate">Corporate Insurance</option>
+                            <option value="bike">Bike Insurance</option>
+                            <option value="car">Car Insurance</option>
                         </select>
                     </div>
                     <div class="form-group expense-field non-insurance-fields">
@@ -1837,6 +1846,177 @@
                 <button class="btn-finance btn-finance-primary" id="editItemModalSave">
                     <i class="bi bi-check-lg"></i> Update
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Statement Importer Modal -->
+    <div class="finance-modal-overlay" id="statementImportModal">
+        <div class="finance-modal stmt-modal-container">
+            <div class="finance-modal-header">
+                <h3><i class="bi bi-file-earmark-arrow-up"></i> Import Bank / Credit Card Statement</h3>
+                <button type="button" class="finance-modal-close" onclick="closeStatementImportModal()" aria-label="Close statement importer">&times;</button>
+            </div>
+
+            <!-- Stepper -->
+            <div class="stmt-stepper">
+                <div class="stmt-step-badge active" id="stmtStepBadge1"><span class="step-num">1</span> Upload Statement</div>
+                <span class="stmt-step-sep"><i class="bi bi-chevron-right"></i></span>
+                <div class="stmt-step-badge" id="stmtStepBadge2"><span class="step-num">2</span> Review & Categorize</div>
+                <span class="stmt-step-sep"><i class="bi bi-chevron-right"></i></span>
+                <div class="stmt-step-badge" id="stmtStepBadge3"><span class="step-num">3</span> Imported</div>
+            </div>
+
+            <div class="stmt-modal-body">
+                <!-- Step 1: Upload -->
+                <div id="stmtStepPane1">
+                    <div class="stmt-upload-grid">
+                        <div class="form-group mb-0">
+                            <label for="stmtSourceTypeSelect">Statement Format</label>
+                            <select id="stmtSourceTypeSelect" class="form-select">
+                                <option value="auto" selected>Auto-Detect (Bank / Credit Card)</option>
+                                <option value="bank">Bank Account Statement</option>
+                                <option value="credit-card">Credit Card Statement</option>
+                            </select>
+                        </div>
+                        <div class="form-group mb-0">
+                            <label for="stmtLinkedAccountSelect">Link to Account / Card (Optional)</label>
+                            <select id="stmtLinkedAccountSelect" class="form-select">
+                                <option value="">None (tag as general import)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="stmt-dropzone" id="stmtDropzone">
+                        <input type="file" id="stmtFileInput" accept=".pdf,.csv,.tsv,.txt,.xlsx,.xls" style="display:none;">
+                        <i class="bi bi-cloud-arrow-up stmt-dropzone-icon"></i>
+                        <div class="stmt-dropzone-title" id="stmtSelectedFileLabel">Drop a PDF, CSV, or Excel statement here, or click to browse</div>
+                        <div class="stmt-dropzone-sub">Parsed 100% locally in your browser &bull; Supports password-protected bank/card PDFs</div>
+                    </div>
+
+                    <div class="stmt-password-box" id="stmtPdfPasswordWrap" style="display:none;">
+                        <div style="font-weight:600; font-size:0.86rem; color:var(--accent-warning, #ffb454);">
+                            <i class="bi bi-shield-lock-fill"></i> Password-Protected PDF
+                        </div>
+                        <div id="stmtPdfPasswordError" style="font-size:0.8rem; color:var(--text-secondary); margin-top:2px;"></div>
+                        <div class="stmt-password-row">
+                            <input type="password" id="stmtPdfPasswordInput" class="form-control" placeholder="Enter PDF password (e.g. DDMMYYYY or PAN)">
+                            <button type="button" class="btn-finance btn-finance-primary" onclick="parseUploadedStatement()">
+                                <i class="bi bi-unlock"></i> Unlock & Parse
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="stmtParseStatus" class="stmt-status-banner"></div>
+                </div>
+
+                <!-- Step 2: Review & Categorize -->
+                <div id="stmtStepPane2" style="display:none;">
+                    <div id="stmtReviewKpis" class="stmt-kpi-bar"></div>
+
+                    <!-- Optional Manual Column Mapper for CSV/XLSX -->
+                    <div id="stmtColumnMapperWrap" class="stmt-column-mapper" style="display:none;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span style="font-size:0.82rem; font-weight:600; color:var(--text-heading);">
+                                <i class="bi bi-table"></i> Column Mapping (Auto-detected)
+                            </span>
+                            <button type="button" class="btn-finance btn-finance-outline" style="padding:3px 10px; font-size:0.76rem;" onclick="toggleColumnMapperPanel()">
+                                Adjust Columns
+                            </button>
+                        </div>
+                        <div id="stmtColumnMapperBody" class="stmt-column-mapper-grid" style="display:none;">
+                            <div><label for="stmtMapDate">Date</label><select id="stmtMapDate"></select></div>
+                            <div><label for="stmtMapDesc">Description</label><select id="stmtMapDesc"></select></div>
+                            <div><label for="stmtMapDebit">Debit</label><select id="stmtMapDebit"></select></div>
+                            <div><label for="stmtMapCredit">Credit</label><select id="stmtMapCredit"></select></div>
+                            <div><label for="stmtMapAmount">Single Amount</label><select id="stmtMapAmount"></select></div>
+                            <div>
+                                <button type="button" class="btn-finance btn-finance-primary w-100" style="padding:6px 10px; font-size:0.8rem;" onclick="applyManualColumnMapping()">
+                                    Re-Parse
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="stmt-toolbar">
+                        <div class="stmt-toolbar-left" id="stmtFilterChips">
+                            <button type="button" class="insight-chip active" onclick="setStatementFilter('all', this)">All</button>
+                            <button type="button" class="insight-chip" onclick="setStatementFilter('expense', this)">Expenses</button>
+                            <button type="button" class="insight-chip" onclick="setStatementFilter('investment', this)">Investments</button>
+                            <button type="button" class="insight-chip" onclick="setStatementFilter('income', this)">Income</button>
+                            <button type="button" class="insight-chip" onclick="setStatementFilter('uncategorized', this)">Uncategorized</button>
+                            <button type="button" class="insight-chip" onclick="setStatementFilter('duplicates', this)">Duplicates</button>
+                        </div>
+                        <div class="stmt-toolbar-right">
+                            <input type="text" class="stmt-search-input" placeholder="Search merchant or narration..." oninput="setStatementSearch(this.value)">
+                            <button type="button" class="btn-finance btn-finance-ai" id="stmtAiCategorizeBtn" onclick="enhanceCategorizationWithAI()" title="Use AI to refine uncategorized merchants">
+                                <i class="bi bi-stars"></i> AI Categorize
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="stmt-table-wrap">
+                        <table class="stmt-review-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:36px;"><input type="checkbox" class="form-check-input" checked onchange="bulkSelectStatementTxs(this.checked ? 'all-non-dup' : 'none')" title="Toggle all non-duplicate rows"></th>
+                                    <th style="width:105px;">Date</th>
+                                    <th>Merchant / Narration</th>
+                                    <th style="width:185px;">Category</th>
+                                    <th style="width:120px;">Import As</th>
+                                    <th style="width:115px; text-align:right;">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stmtReviewTableBody"></tbody>
+                        </table>
+                    </div>
+
+                    <div id="stmtClosingBalanceSyncWrap" class="stmt-balance-sync-banner">
+                        <input type="checkbox" class="form-check-input" id="stmtSyncClosingBalanceCheckbox">
+                        <label for="stmtSyncClosingBalanceCheckbox" id="stmtClosingBalanceText" style="margin:0; cursor:pointer;"></label>
+                    </div>
+
+                    <div class="stmt-review-footer-bar">
+                        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                            <label for="stmtDefaultPaidStatus" style="font-size:0.8rem; color:var(--text-muted); margin:0;">Imported expenses status:</label>
+                            <select id="stmtDefaultPaidStatus" class="stmt-inline-select" style="width:auto;">
+                                <option value="paid" selected>Paid (settled)</option>
+                                <option value="unpaid">Unpaid (pending)</option>
+                            </select>
+                            <button type="button" class="btn-finance btn-finance-outline" style="padding:4px 10px; font-size:0.78rem;" onclick="bulkSelectStatementTxs('debits-only')">
+                                Debits Only
+                            </button>
+                        </div>
+                        <div style="display:flex; gap:10px; align-items:center;">
+                            <button type="button" class="btn-finance btn-finance-outline" onclick="goBackToUploadStep()">
+                                <i class="bi bi-arrow-left"></i> Back
+                            </button>
+                            <button type="button" class="btn-finance btn-finance-primary" id="stmtExecuteImportBtn" onclick="executeStatementImport()">
+                                <i class="bi bi-check2-all"></i> Import Selected
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="stmtImportProgressWrap" style="display:none; margin-top:12px;">
+                        <div class="progress" style="height:8px; background:var(--bg-tertiary);">
+                            <div id="stmtImportProgressBar" class="progress-bar bg-primary" role="progressbar" style="width:0%"></div>
+                        </div>
+                        <div id="stmtImportProgressText" style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;"></div>
+                    </div>
+                </div>
+
+                <!-- Step 3: Complete -->
+                <div id="stmtStepPane3" style="display:none;">
+                    <div id="stmtImportCompleteSummary" class="stmt-complete-box"></div>
+                    <div class="text-center mt-3">
+                        <button type="button" class="btn-finance btn-finance-outline me-2" onclick="openStatementImportModal()">
+                            <i class="bi bi-plus-circle"></i> Import Another Statement
+                        </button>
+                        <button type="button" class="btn-finance btn-finance-primary" onclick="closeStatementImportModal()">
+                            Done
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

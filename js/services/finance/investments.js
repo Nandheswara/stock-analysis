@@ -191,6 +191,9 @@ export async function addCategoryItem(categoryId, itemData) {
             notes: itemData.notes || '',
             updatedAt: Date.now()
         });
+        if (itemData.importFingerprint) {
+            data.importFingerprint = String(itemData.importFingerprint);
+        }
         await set(newRef, data);
         return { success: true, id: newRef.key };
     } catch (error) {
