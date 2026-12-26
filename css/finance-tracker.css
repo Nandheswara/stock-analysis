@@ -2643,18 +2643,24 @@
     }
 
     #creditCardsTableBody td:nth-of-type(5)::before {
-        content: "Due Date";
+        content: "Cashback";
         font-weight: 600;
         color: var(--text-muted);
     }
 
     #creditCardsTableBody td:nth-of-type(6)::before {
-        content: "Status";
+        content: "Due Date";
         font-weight: 600;
         color: var(--text-muted);
     }
 
     #creditCardsTableBody td:nth-of-type(7)::before {
+        content: "Status";
+        font-weight: 600;
+        color: var(--text-muted);
+    }
+
+    #creditCardsTableBody td:nth-of-type(8)::before {
         content: "Actions";
         font-weight: 600;
         color: var(--text-muted);

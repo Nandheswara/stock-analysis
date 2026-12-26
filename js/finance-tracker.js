@@ -168,6 +168,7 @@ registerCardAIAdvisorBridge({
             if (res.success && financeData.creditCards?.[cardId]) {
                 if (!financeData.creditCards[cardId].cashbacks) financeData.creditCards[cardId].cashbacks = {};
                 financeData.creditCards[cardId].cashbacks[month] = parseFloat(amount) || 0;
+                if (month === currentMonth && isSectionEnabled('creditCards')) renderCreditCards();
             }
             return res;
         } catch (err) {
@@ -1880,7 +1881,7 @@ function renderCreditCards() {
     if (!cards || Object.keys(cards).length === 0) {
         container.innerHTML = `
             <tr>
-                <td colspan="7" style="text-align:center;padding:30px;">
+                <td colspan="8" style="text-align:center;padding:30px;">
                     <i class="bi bi-credit-card-2-back" style="font-size:2rem;display:block;margin-bottom:8px;opacity:0.4;"></i>
                     <span style="color:var(--text-muted);">No credit cards added yet</span>
                 </td>
@@ -1907,7 +1908,7 @@ function renderCreditCards() {
     if (dedupedVisibleCards.length === 0) {
         container.innerHTML = `
             <tr>
-                <td colspan="7" style="text-align:center;padding:30px;">
+                <td colspan="8" style="text-align:center;padding:30px;">
                     <i class="bi bi-credit-card-2-back" style="font-size:2rem;display:block;margin-bottom:8px;opacity:0.4;"></i>
                     <span style="color:var(--text-muted);">No credit cards for ${getMonthDisplay(currentMonth)}</span>
                 </td>
@@ -1924,6 +1925,13 @@ function renderCreditCards() {
 
         const typeMeta = escapeHtml(card.issuer || '-');
         const limitOrRate = limit > 0 ? formatCurrency(limit) : '-';
+        const rawCashback = card.cashbacks && card.cashbacks[currentMonth] !== undefined && card.cashbacks[currentMonth] !== null
+            ? Number(card.cashbacks[currentMonth])
+            : null;
+        const cashback = rawCashback !== null && Number.isFinite(rawCashback) && rawCashback > 0
+            ? rawCashback
+            : 0;
+        const cashbackDisplay = cashback > 0 ? formatCurrency(cashback) : '-';
         const isPaidForCurrentMonth = isCardPaidForMonth(card, currentMonth);
         const statusLabel = isPaidForCurrentMonth ? 'Paid' : 'Unpaid';
 
@@ -1942,6 +1950,7 @@ function renderCreditCards() {
             </td>
             <td class="amount-cell amount-negative">${formatCurrency(outstanding)}</td>
             <td class="amount-cell">${limitOrRate}</td>
+            <td class="amount-cell${cashback > 0 ? ' amount-positive' : ''}">${cashbackDisplay}</td>
             <td>${card.dueDate || '-'}</td>
             <td>${renderLiabilityStatusDropdown(card, cardId, currentMonth, 'credit-card')}</td>
             <td>
