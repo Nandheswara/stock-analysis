@@ -260,14 +260,236 @@
             <p class="text-muted mt-3">Verifying session...</p>
         </div>
 
-        <!-- Login Prompt (shown when not logged in) -->
-        <div id="loginPrompt" class="text-center py-5" style="display:none;">
-            <i class="bi bi-lock" style="font-size: 4rem; color: var(--text-muted); display:block; margin-bottom: 16px;"></i>
-            <h3 style="color: var(--text-heading);">Sign in to access Finance Tracker</h3>
-            <p style="color: var(--text-secondary);">Your financial data is securely stored in the cloud and synced across devices.</p>
-            <button class="btn btn-primary btn-lg mt-3" id="loginPromptBtn" onclick="document.getElementById('loginBtn').click()">
-                <i class="bi bi-box-arrow-in-right"></i> Sign In
-            </button>
+        <!-- Login Prompt / Feature Showcase (shown when not logged in) -->
+        <div id="loginPrompt" class="ft-showcase" style="display:none;">
+            <!-- Split Hero with Sample Dashboard Preview -->
+            <section class="ft-showcase-hero">
+                <div class="ft-showcase-hero-content">
+                    <div class="ft-showcase-eyebrow">
+                        <i class="bi bi-stars"></i> Personal Wealth Command Center
+                    </div>
+                    <h2 class="ft-showcase-title">
+                        See your entire financial life in one <span class="ft-gradient-text">encrypted dashboard</span>
+                    </h2>
+                    <p class="ft-showcase-lead">
+                        Go beyond spreadsheets. Track investments, bank balances, credit cards, loans, EMIs, insurance, EPFO &amp; CIBIL score together — with AI card insights, local statement imports, and multi-year forecasting.
+                    </p>
+                    <div class="ft-showcase-actions">
+                        <button type="button" class="btn-ft-cta btn-ft-cta-primary" id="loginPromptBtn" onclick="window.openFinanceAuthModal ? window.openFinanceAuthModal('login') : document.getElementById('loginBtn')?.click()">
+                            <i class="bi bi-box-arrow-in-right"></i> Sign In to Dashboard
+                        </button>
+                        <button type="button" class="btn-ft-cta btn-ft-cta-secondary" id="signupPromptBtn" onclick="window.openFinanceAuthModal ? window.openFinanceAuthModal('signup') : document.getElementById('signupBtn')?.click()">
+                            <i class="bi bi-person-plus"></i> Create Free Account
+                        </button>
+                    </div>
+                    <div class="ft-showcase-trust">
+                        <span><i class="bi bi-shield-lock-fill"></i> End-to-End Encrypted</span>
+                        <span><i class="bi bi-cloud-check-fill"></i> Cloud Synced</span>
+                        <span><i class="bi bi-file-earmark-excel-fill"></i> Excel Export</span>
+                        <span><i class="bi bi-check-circle-fill"></i> 100% Free</span>
+                    </div>
+                </div>
+
+                <!-- Interactive-feeling Sample Dashboard Preview -->
+                <div class="ft-showcase-preview" aria-label="Sample preview of the Finance Tracker dashboard">
+                    <div class="ft-preview-glow"></div>
+                    <div class="ft-preview-card">
+                        <div class="ft-preview-topbar">
+                            <div class="ft-preview-month">
+                                <i class="bi bi-chevron-left"></i>
+                                <span>Dec 2026</span>
+                                <i class="bi bi-chevron-right"></i>
+                            </div>
+                            <span class="ft-preview-badge">
+                                <i class="bi bi-eye-fill"></i> Sample Preview
+                            </span>
+                        </div>
+
+                        <div class="ft-preview-kpis">
+                            <div class="ft-preview-kpi ft-kpi-indigo">
+                                <div class="ft-kpi-label"><i class="bi bi-trophy-fill"></i> Net Worth</div>
+                                <div class="ft-kpi-value">₹24.8L</div>
+                                <div class="ft-kpi-trend positive"><i class="bi bi-arrow-up-right"></i> +6.4% MoM</div>
+                            </div>
+                            <div class="ft-preview-kpi ft-kpi-emerald">
+                                <div class="ft-kpi-label"><i class="bi bi-cash-stack"></i> Savings Rate</div>
+                                <div class="ft-kpi-value">42%</div>
+                                <div class="ft-kpi-trend positive">₹77.7k saved</div>
+                            </div>
+                            <div class="ft-preview-kpi ft-kpi-cyan">
+                                <div class="ft-kpi-label"><i class="bi bi-briefcase-fill"></i> EPFO</div>
+                                <div class="ft-kpi-value">₹6.2L</div>
+                                <div class="ft-kpi-trend">Auto-tracked</div>
+                            </div>
+                            <div class="ft-preview-kpi ft-kpi-amber">
+                                <div class="ft-kpi-label"><i class="bi bi-speedometer2"></i> CIBIL Score</div>
+                                <div class="ft-kpi-value">792</div>
+                                <div class="ft-kpi-trend positive">Excellent</div>
+                            </div>
+                        </div>
+
+                        <div class="ft-preview-middle">
+                            <div class="ft-preview-chart-box">
+                                <div class="ft-preview-box-title">
+                                    <span><i class="bi bi-graph-up"></i> Net Worth Trend</span>
+                                    <span class="ft-preview-chip">6M</span>
+                                </div>
+                                <svg class="ft-preview-sparkline" viewBox="0 0 260 88" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sample upward net worth trend chart">
+                                    <defs>
+                                        <linearGradient id="ftSparkFill" x1="0" y1="0" x2="0" y2="1">
+                                            <stop offset="0%" stop-color="#818cf8" stop-opacity="0.38"/>
+                                            <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <path d="M8 70 L56 60 L104 63 L152 44 L200 32 L252 14 L252 84 L8 84 Z" fill="url(#ftSparkFill)"/>
+                                    <path d="M8 70 L56 60 L104 63 L152 44 L200 32 L252 14" stroke="#818cf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M8 76 L56 72 L104 68 L152 62 L200 58 L252 52" stroke="#34d399" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round" opacity="0.85"/>
+                                    <circle cx="252" cy="14" r="4" fill="#818cf8"/>
+                                    <circle cx="252" cy="14" r="7.5" fill="#818cf8" fill-opacity="0.24"/>
+                                </svg>
+                                <div class="ft-preview-legend">
+                                    <span><i class="ft-dot dot-indigo"></i> Net Worth</span>
+                                    <span><i class="ft-dot dot-emerald"></i> Assets Growth</span>
+                                </div>
+                            </div>
+
+                            <div class="ft-preview-health-box">
+                                <div class="ft-preview-box-title">
+                                    <span><i class="bi bi-shield-heart-fill" style="color: #f87171;"></i> Health Index</span>
+                                </div>
+                                <div class="ft-preview-gauge">
+                                    <svg viewBox="0 0 120 70" class="ft-preview-gauge-svg" aria-hidden="true">
+                                        <path d="M 10 60 A 50 50 0 0 1 110 60" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="10" stroke-linecap="round"/>
+                                        <path d="M 10 60 A 50 50 0 0 1 110 60" fill="none" stroke="url(#ftGaugeGrad)" stroke-width="10" stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="25"/>
+                                        <defs>
+                                            <linearGradient id="ftGaugeGrad" x1="0" y1="0" x2="1" y2="0">
+                                                <stop offset="0%" stop-color="#34d399"/>
+                                                <stop offset="100%" stop-color="#22d3ee"/>
+                                            </linearGradient>
+                                        </defs>
+                                    </svg>
+                                    <div class="ft-preview-gauge-text">
+                                        <span class="ft-gauge-num">84</span><span class="ft-gauge-max">/100</span>
+                                    </div>
+                                </div>
+                                <div class="ft-preview-health-status">Strong Solvency</div>
+                            </div>
+                        </div>
+
+                        <div class="ft-preview-highlights">
+                            <span class="ft-preview-pill"><i class="bi bi-stars"></i> AI Card Hub</span>
+                            <span class="ft-preview-pill"><i class="bi bi-file-earmark-arrow-up"></i> PDF Statement Import</span>
+                            <span class="ft-preview-pill"><i class="bi bi-graph-up-arrow"></i> 2030 Forecast</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Feature Grid -->
+            <section class="ft-showcase-section">
+                <div class="ft-showcase-section-header">
+                    <span class="ft-section-tag"><i class="bi bi-grid-fill"></i> Explore Features</span>
+                    <h3>Everything you need to master your money</h3>
+                    <p>Unlock all of these tools the moment you sign in — organized cleanly by month.</p>
+                </div>
+
+                <div class="ft-features-grid">
+                    <article class="ft-feature-card ft-accent-indigo">
+                        <div class="ft-feature-card-top">
+                            <div class="ft-feature-icon"><i class="bi bi-collection-fill"></i></div>
+                            <span class="ft-feature-tag">Customizable</span>
+                        </div>
+                        <h4>Net Worth &amp; Investments</h4>
+                        <p>Track custom investment categories, bank balances, EPFO &amp; monthly savings rates side by side with instant privacy masking.</p>
+                    </article>
+
+                    <article class="ft-feature-card ft-accent-rose">
+                        <div class="ft-feature-card-top">
+                            <div class="ft-feature-icon"><i class="bi bi-credit-card-2-back-fill"></i></div>
+                            <span class="ft-feature-tag">AI Powered</span>
+                        </div>
+                        <h4>AI Credit Card Hub &amp; Cashback</h4>
+                        <p>Monitor utilization, due dates &amp; monthly cashback earned. Use the built-in AI Advisor for card recommendations and privileges.</p>
+                    </article>
+
+                    <article class="ft-feature-card ft-accent-cyan">
+                        <div class="ft-feature-card-top">
+                            <div class="ft-feature-icon"><i class="bi bi-file-earmark-arrow-up-fill"></i></div>
+                            <span class="ft-feature-tag">100% Local</span>
+                        </div>
+                        <h4>Smart Statement Importer</h4>
+                        <p>Upload PDF, CSV, or Excel bank &amp; card statements — including password-protected PDFs — parsed right in your browser with duplicate detection.</p>
+                    </article>
+
+                    <article class="ft-feature-card ft-accent-emerald">
+                        <div class="ft-feature-card-top">
+                            <div class="ft-feature-icon"><i class="bi bi-graph-up-arrow"></i></div>
+                            <span class="ft-feature-tag">Projections</span>
+                        </div>
+                        <h4>Future Forecast Mode</h4>
+                        <p>Simulate your wealth years ahead with custom inflation &amp; return sliders, cash shortage warnings, and downloadable forecast reports.</p>
+                    </article>
+
+                    <article class="ft-feature-card ft-accent-amber">
+                        <div class="ft-feature-card-top">
+                            <div class="ft-feature-icon"><i class="bi bi-shield-heart-fill"></i></div>
+                            <span class="ft-feature-tag">Analytics</span>
+                        </div>
+                        <h4>Health Index &amp; Smart Insights</h4>
+                        <p>Get a live 0–100 solvency score, net worth &amp; CIBIL trend charts, income vs. outflow comparisons, and tailored financial alerts.</p>
+                    </article>
+
+                    <article class="ft-feature-card ft-accent-purple">
+                        <div class="ft-feature-card-top">
+                            <div class="ft-feature-icon"><i class="bi bi-shield-check"></i></div>
+                            <span class="ft-feature-tag">All-in-One</span>
+                        </div>
+                        <h4>Loans, Expenses &amp; Insurance</h4>
+                        <p>Keep EMIs, monthly expenses, tax entries &amp; insurance policies organized with full history, section toggles, and Excel (.xlsx) export.</p>
+                    </article>
+                </div>
+            </section>
+
+            <!-- Privacy & Convenience Strip -->
+            <section class="ft-privacy-strip">
+                <div class="ft-privacy-item">
+                    <div class="ft-privacy-icon"><i class="bi bi-shield-lock-fill"></i></div>
+                    <div>
+                        <h5>Private by Design</h5>
+                        <p>Your records are encrypted before cloud storage so only you can view your numbers.</p>
+                    </div>
+                </div>
+                <div class="ft-privacy-item">
+                    <div class="ft-privacy-icon"><i class="bi bi-eye-slash-fill"></i></div>
+                    <div>
+                        <h5>One-Click Amount Masking</h5>
+                        <p>Instantly blur or mask currency values whenever you open your dashboard in public.</p>
+                    </div>
+                </div>
+                <div class="ft-privacy-item">
+                    <div class="ft-privacy-icon"><i class="bi bi-sliders2"></i></div>
+                    <div>
+                        <h5>Built Around You</h5>
+                        <p>Show or hide any section or chart, switch dark/light themes, and export data anytime.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Bottom Call to Action -->
+            <section class="ft-showcase-cta">
+                <div class="ft-showcase-cta-text">
+                    <h3>Ready to build a clearer picture of your wealth?</h3>
+                    <p>Sign in with Google or email in seconds and start tracking your very first month.</p>
+                </div>
+                <div class="ft-showcase-actions">
+                    <button type="button" class="btn-ft-cta btn-ft-cta-primary" onclick="window.openFinanceAuthModal ? window.openFinanceAuthModal('signup') : document.getElementById('signupBtn')?.click()">
+                        <i class="bi bi-rocket-takeoff-fill"></i> Get Started Free
+                    </button>
+                    <button type="button" class="btn-ft-cta btn-ft-cta-secondary" onclick="window.openFinanceAuthModal ? window.openFinanceAuthModal('login') : document.getElementById('loginBtn')?.click()">
+                        <i class="bi bi-box-arrow-in-right"></i> Sign In
+                    </button>
+                </div>
+            </section>
         </div>
 
         <!-- Finance Content (shown when logged in) -->
