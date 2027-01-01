@@ -5585,30 +5585,45 @@ function setupAuth() {
     if (googleBtn) googleBtn.addEventListener('click', handleGoogleAuth);
     if (googleUpBtn) googleUpBtn.addEventListener('click', handleGoogleAuth);
 
+    // Global helper so signed-out showcase CTAs open the right modal tab directly
+    const openFinanceAuthModal = (mode = 'login') => {
+        if (typeof bootstrap === 'undefined') {
+            console.error('Bootstrap not loaded yet');
+            return;
+        }
+        const loginFormEl = document.getElementById('loginForm');
+        const signupFormEl = document.getElementById('signupForm');
+        const forgotFormEl = document.getElementById('forgotPasswordForm');
+        const modalTitleEl = document.getElementById('authModalTitle');
+        const alertContainer = document.getElementById('authAlertContainer');
+        const authModalEl = document.getElementById('authModal');
+        if (!authModalEl) return;
+
+        if (alertContainer) alertContainer.innerHTML = '';
+        if (forgotFormEl) forgotFormEl.style.display = 'none';
+
+        if (mode === 'signup') {
+            if (loginFormEl) loginFormEl.style.display = 'none';
+            if (signupFormEl) signupFormEl.style.display = 'block';
+            if (modalTitleEl) modalTitleEl.textContent = 'Create Account';
+        } else {
+            if (loginFormEl) loginFormEl.style.display = 'block';
+            if (signupFormEl) signupFormEl.style.display = 'none';
+            if (modalTitleEl) modalTitleEl.textContent = 'Sign In';
+        }
+
+        bootstrap.Modal.getOrCreateInstance(authModalEl).show();
+    };
+    window.openFinanceAuthModal = openFinanceAuthModal;
+
     // Login/Signup/Logout navbar triggers wrapped for layoutReady compatibility
     const bindNavbarElements = () => {
         document.getElementById('loginBtn')?.addEventListener('click', () => {
-            if (typeof bootstrap === 'undefined') {
-                console.error('Bootstrap not loaded yet');
-                return;
-            }
-            document.getElementById('loginForm').style.display = 'block';
-            document.getElementById('signupForm').style.display = 'none';
-            document.getElementById('forgotPasswordForm').style.display = 'none';
-            document.getElementById('authModalTitle').textContent = 'Sign In';
-            new bootstrap.Modal(document.getElementById('authModal')).show();
+            openFinanceAuthModal('login');
         });
 
         document.getElementById('signupBtn')?.addEventListener('click', () => {
-            if (typeof bootstrap === 'undefined') {
-                console.error('Bootstrap not loaded yet');
-                return;
-            }
-            document.getElementById('loginForm').style.display = 'none';
-            document.getElementById('signupForm').style.display = 'block';
-            document.getElementById('forgotPasswordForm').style.display = 'none';
-            document.getElementById('authModalTitle').textContent = 'Create Account';
-            new bootstrap.Modal(document.getElementById('authModal')).show();
+            openFinanceAuthModal('signup');
         });
 
         document.getElementById('logoutBtn')?.addEventListener('click', async (e) => {
